@@ -409,7 +409,8 @@ class StateTransitionTests(RepoFixture, unittest.TestCase):
         seed(self.repo)
         self.repo.ok("update", "--id", "term:order", "--set", '{"states":["open","paid"]}')
 
-    def link(self, state):
+    @staticmethod
+    def link(state):
         return ("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order",
                 "--props", json.dumps({"to_state": state}))
 
@@ -644,7 +645,8 @@ class RelationIdentityTests(RepoFixture, unittest.TestCase):
         seed(self.repo)
         self.repo.ok("update", "--id", "term:order", "--set", '{"states":["open","paid","failed"]}')
 
-    def link(self, props):
+    @staticmethod
+    def link(props):
         return ("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order",
                 "--props", json.dumps(props))
 
@@ -953,7 +955,8 @@ class CompactHistoryTests(RepoFixture, unittest.TestCase):
         self.assertEqual(adds["proc:pay"]["ts"], "2020-02-01T00:00:00+00:00")
         self.assertEqual((adds["proc:pay"]["entity"]["created"], adds["proc:pay"]["entity"]["updated"]),
                          (old, "2020-02-01T00:00:00+00:00"))
-        link = next(r for r in records if r["op"] == "link" and r["from"] == "proc:pay")
+        link = next((r for r in records if r["op"] == "link" and r["from"] == "proc:pay"), None)
+        self.assertIsNotNone(link)
         self.assertEqual(link["ts"], "2020-04-01T00:00:00+00:00")
         self.assertNotIn("ts", self.repo.ok("get", "--id", "proc:pay")["out"][0])
 
@@ -1039,7 +1042,8 @@ class CrashAtomicityTests(RepoFixture, unittest.TestCase):
         self.assertEqual(self.repo.run("validate").stderr, "")
         self.assertEqual([e["id"] for e in self.repo.ok("find", "--type", "Event")], ["evt:paid"])
 
-    def bad_batch(self):
+    @staticmethod
+    def bad_batch():
         good = {"op": "add", "ts": "2026-01-01T00:00:00+00:00",
                 "entity": {"id": "evt:x", "type": "Event", "props": {"name": "X"}}}
         return json.dumps({"op": "batch", "ts": "t", "records": [good, {"op": "add"}]})
@@ -1705,7 +1709,7 @@ class UpgradeSchemaTests(RepoFixture, unittest.TestCase):
 
     def test_empty_or_missing_template_is_a_no_op(self):
         for template in ("empty", None, "nope"):
-            edit_schema(self.repo, lambda s: s.__setitem__("template", template) if template else s.pop("template"))
+            edit_schema(self.repo, lambda s, t=template: s.__setitem__("template", t) if t else s.pop("template"))
             text = self.path.read_text()
             out = self.repo.ok("upgrade-schema", "--apply")
             self.assertFalse(out["applied"])

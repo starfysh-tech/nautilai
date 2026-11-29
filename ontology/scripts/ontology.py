@@ -73,7 +73,6 @@ STATE_PROPS = ("from_state", "to_state")
 NAME_PROPS = ("name", "aliases")
 BACKUPS_KEPT = 5
 BACKUP_RE = re.compile(r"^graph\.jsonl\.(\d{8}T\d{6})(?:-(\d+))?\.bak$")
-COMPACT_JSON = False
 
 
 class OntologyError(Exception):
@@ -128,8 +127,8 @@ def parse_json(text: str, what: str) -> dict:
     return value
 
 
-def emit(value) -> None:
-    if COMPACT_JSON:
+def emit(value, compact: bool = False) -> None:
+    if compact:
         print(json.dumps(value, separators=(",", ":")))
     else:
         print(json.dumps(value, indent=2, sort_keys=False))
@@ -303,7 +302,7 @@ Key = tuple[str, str, str]
 def decodes(raw: bytes) -> bool:
     try:
         json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:  # UnicodeDecodeError is a ValueError
         return False
     return True
 
@@ -393,9 +392,10 @@ class Graph:
             self.pop_edge((r["from"], r["rel"], r["to"]))
         elif op == "rename":
             old, new = r["id"], r["to"]
-            e = self.entities.pop(old, None)
-            if e is None:
+            renamed: dict | None = self.entities.pop(old, None)
+            if renamed is None:
                 return
+            e = renamed
             e["id"] = new
             e["updated"] = r.get("ts", e.get("updated"))
             self.entities[new] = e
@@ -483,7 +483,8 @@ def check_props(schema: dict, etype: str, props: dict, eid: str) -> list[str]:
 def relation_props(rel: str, rdef: dict) -> dict:
     """The link properties a relation declares. Closed by default."""
     if "properties" in rdef:
-        return rdef.get("properties") or {}
+        props = rdef.get("properties")
+        return props if isinstance(props, dict) else {}
     return LEGACY_LINK_PROPS.get(rel, {})
 
 
@@ -791,7 +792,7 @@ def retarget_questions(raw, old: str, new: str | None) -> list[dict]:
     answered_by, without duplicates, editing `raw` in place. A question left with no
     answered_by whose status was answered (stated or implied) goes back to open. Returns
     the touched questions as {n, question[, reopened]}, n counting from 1."""
-    touched = []
+    touched: list[dict] = []
     if not isinstance(raw, list):
         return touched
     for n, q in enumerate(raw, 1):
@@ -812,8 +813,9 @@ def retarget_questions(raw, old: str, new: str | None) -> list[dict]:
 
 
 def removed_states(old: dict, new: dict) -> list:
-    old_s = old.get("states") if isinstance(old.get("states"), list) else []
-    new_s = new.get("states") if isinstance(new.get("states"), list) else []
+    before, after = old.get("states"), new.get("states")
+    old_s: list = before if isinstance(before, list) else []
+    new_s: list = after if isinstance(after, list) else []
     return [s for s in old_s if s not in new_s]
 
 
@@ -961,7 +963,7 @@ def normalize_question(q, n: int) -> tuple[dict | None, list[str]]:
         return {"n": n, "question": q, "answered_by": [], "status": None, "expected": None}, []
     if not isinstance(q, dict):
         return None, [f"{where} must be a string or an object, got {json_type(q)}"]
-    question, answered_by, status = q.get("question"), q.get("answered_by", []), q.get("status")
+    question, answered_by, q_status = q.get("question"), q.get("answered_by", []), q.get("status")
     expected = q.get("expected")
     if not isinstance(question, str) or not question.strip():
         return None, [f"{where}: 'question' must be a non-empty string"]
@@ -969,15 +971,15 @@ def normalize_question(q, n: int) -> tuple[dict | None, list[str]]:
     if not isinstance(answered_by, list) or not all(isinstance(x, str) and x for x in answered_by):
         errors.append(f"{where}: 'answered_by' must be an array of entity ids")
         answered_by = []
-    if status is not None and status not in CQ_STATUSES:
-        errors.append(f"{where}: 'status' must be one of {list(CQ_STATUSES)}, got {status!r}")
-        status = None
+    if q_status is not None and q_status not in CQ_STATUSES:
+        errors.append(f"{where}: 'status' must be one of {list(CQ_STATUSES)}, got {q_status!r}")
+        q_status = None
     if expected is not None and not isinstance(expected, str):
         errors.append(f"{where}: 'expected' must be a string, got {json_type(expected)}")
         expected = None
-    if status is None and answered_by:
-        status = "answered"
-    return {"n": n, "question": question, "answered_by": answered_by, "status": status,
+    if q_status is None and answered_by:
+        q_status = "answered"
+    return {"n": n, "question": question, "answered_by": answered_by, "status": q_status,
             "expected": expected or None}, errors
 
 
@@ -1023,7 +1025,7 @@ def questions_list(store: Store) -> list[dict]:
 
 
 def questions_write(store: Store, n: int | None, text: str | None, answered_by: str | None,
-                    expected: str | None, status: str | None, remove: bool = False) -> dict:
+                    expected: str | None, new_status: str | None, remove: bool = False) -> dict:
     """Add (n is None), update, or remove one competency question in schema.json.
     answered_by is comma-separated ids, each of which must exist; "" clears it, as
     expected "" does. status "open" clears the status."""
@@ -1037,6 +1039,8 @@ def questions_write(store: Store, n: int | None, text: str | None, answered_by: 
         if n is not None and not 1 <= n <= len(questions):
             raise OntologyError(f"no question {n} (there are {len(questions)}; see `questions list`)")
         if remove:
+            if n is None:
+                raise UsageError("removing a question needs its number")
             old = questions.pop(n - 1)
             raw["competency_questions"] = questions
             store.write_schema(raw)
@@ -1072,16 +1076,16 @@ def questions_write(store: Store, n: int | None, text: str | None, answered_by: 
                 q["expected"] = expected
             else:
                 q.pop("expected", None)
-        if status == "open":
+        if new_status == "open":
             q.pop("status", None)
-        elif status is not None:
-            q["status"] = status
+        elif new_status is not None:
+            q["status"] = new_status
         entry, errs = normalize_question(q, n or len(questions) + 1)
         if errs or entry is None:
             raise OntologyError("; ".join(errs))
         if q.get("status") == "answered" and not entry["answered_by"]:
             raise OntologyError("an answered question needs --answered-by (or pass --status open)")
-        if status == "open" and entry["answered_by"]:
+        if new_status == "open" and entry["answered_by"]:
             raise OntologyError("a question with answered_by counts as answered; "
                                 "pass --answered-by \"\" as well to reopen it")
         if n is None:
@@ -1240,7 +1244,8 @@ def code_like_path(snippet: str) -> bool:
 
 def code_snippets(text: str) -> list[tuple[str, str]]:
     """Every (kind, snippet) in a string that looks like code, by TEXT_LINT_PATTERNS."""
-    found, taken = [], []
+    found: list[tuple[str, str]] = []
+    taken: list[tuple[int, int]] = []
     for kind, rx in TEXT_LINT_PATTERNS:
         for m in rx.finditer(text):
             snippet = m.group(0)
@@ -1297,7 +1302,8 @@ def text_lint_findings(schema: dict, g: Graph) -> list[str]:
 
 def acyclic_violations(g: Graph, rel: str) -> list[str]:
     """One pass over a relation: every edge that closes a cycle."""
-    errors, color = [], {}  # 1 = on the stack, 2 = done
+    errors: list[str] = []
+    color: dict[str, int] = {}  # 1 = on the stack, 2 = done
     nodes = sorted({k[0] for k in g.edges if k[1] == rel})
     for root in nodes:
         if color.get(root):
@@ -1875,74 +1881,77 @@ def read_ops(path: str) -> list:
 
 
 def run(argv: list[str]) -> int:
-    global COMPACT_JSON
     args = build_parser().parse_args(argv)
-    COMPACT_JSON = bool(getattr(args, "compact", False))
+    one_line = bool(getattr(args, "compact", False))
+
+    def out(value) -> None:
+        emit(value, one_line)
+
     store = Store.locate(args.dir)
     c = args.cmd
     if c == "init":
-        emit(init(store, args.template, args.shared, args.force))
+        out(init(store, args.template, args.shared, args.force))
     elif c == "status":
-        emit(status(store))
+        out(status(store))
     elif c == "types":
         schema = store.schema()
-        emit({"types": schema["types"], "relations": schema["relations"]})
+        out({"types": schema["types"], "relations": schema["relations"]})
     elif c == "summary":
         print(summary_text(store, args.limit))
     elif c == "add":
-        emit(apply_ops(store, [{"op": "add", "type": args.type, "id": args.id,
+        out(apply_ops(store, [{"op": "add", "type": args.type, "id": args.id,
                                 "props": parse_json(args.props, "--props")}]))
     elif c == "update":
         op = {"op": "update", "id": args.id, "set": parse_json(args.set, "--set"),
               "unset": [k for k in args.unset.split(",") if k]}
-        emit(apply_ops(store, [op]))
+        out(apply_ops(store, [op]))
     elif c == "remove":
-        emit(apply_ops(store, [{"op": "remove", "id": args.id}]))
+        out(apply_ops(store, [{"op": "remove", "id": args.id}]))
     elif c == "link":
-        emit(apply_ops(store, [{"op": "link", "from": args.src, "rel": args.rel, "to": args.dst,
+        out(apply_ops(store, [{"op": "link", "from": args.src, "rel": args.rel, "to": args.dst,
                                 "props": parse_json(args.props, "--props")}]))
     elif c == "unlink":
-        emit(apply_ops(store, [{"op": "unlink", "from": args.src, "rel": args.rel, "to": args.dst}]))
+        out(apply_ops(store, [{"op": "unlink", "from": args.src, "rel": args.rel, "to": args.dst}]))
     elif c == "rename":
-        emit(apply_ops(store, [{"op": "rename", "id": args.id, "to": args.new_id}]))
+        out(apply_ops(store, [{"op": "rename", "id": args.id, "to": args.new_id}]))
     elif c == "merge":
-        emit(apply_ops(store, [{"op": "merge", "from": args.src, "into": args.keep, "force": args.force}]))
+        out(apply_ops(store, [{"op": "merge", "from": args.src, "into": args.keep, "force": args.force}]))
     elif c == "apply":
-        emit(apply_ops(store, read_ops(args.file), args.dry_run))
+        out(apply_ops(store, read_ops(args.file), args.dry_run))
     elif c == "get":
         store.require()
-        emit(entity_view(store.load(), args.id))
+        out(entity_view(store.load(), args.id))
     elif c == "find":
         store.require()
-        emit(find(store, args.type, parse_json(args.where, "--where"), args.text))
+        out(find(store, args.type, parse_json(args.where, "--where"), args.text))
     elif c == "neighbors":
         store.require()
-        emit(neighbors(store, args.id, args.rel, args.direction, args.depth))
+        out(neighbors(store, args.id, args.rel, args.direction, args.depth))
     elif c == "path":
         store.require()
         hops = shortest_path(store, args.src, args.dst, args.max_depth)
         if hops is None:
             raise OntologyError(f"no path from {args.src} to {args.dst} within {args.max_depth} hops")
-        emit(hops)
+        out(hops)
     elif c == "rules":
         store.require()
-        emit(rules_for(store, args.id))
+        out(rules_for(store, args.id))
     elif c == "questions":
         if args.qcmd == "list":
-            emit(questions_list(store))
+            out(questions_list(store))
         elif args.qcmd == "remove":
-            emit(questions_write(store, args.n, None, None, None, None, remove=True))
+            out(questions_write(store, args.n, None, None, None, None, remove=True))
         else:
-            emit(questions_write(store, getattr(args, "n", None), args.text, args.answered_by,
+            out(questions_write(store, getattr(args, "n", None), args.text, args.answered_by,
                                  args.expected, args.status))
     elif c == "validate":
         errors, warnings = validate_all(store)
-        emit({"valid": not errors, "errors": errors, "warnings": warnings})
+        out({"valid": not errors, "errors": errors, "warnings": warnings})
         return 1 if errors else 0
     elif c == "upgrade-schema":
-        emit(upgrade_schema(store, args.apply, split_ids(args.exclude)))
+        out(upgrade_schema(store, args.apply, split_ids(args.exclude)))
     elif c == "compact":
-        emit(compact(store))
+        out(compact(store))
     return 0
 
 
