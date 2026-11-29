@@ -4,7 +4,12 @@ A local-first, technology-agnostic map of how an application works, which coding
 query before reading code. It covers areas of responsibility, actors, capabilities,
 domain concepts, processes, events, rules, and decisions, described in the domain's own
 words. An onboarding wizard seeds the map from the repo, and every write is checked
-against a schema. The map holds behavior only, never code.
+against a schema. The map holds behavior only, never code, and leaves out what is better
+found in the code and config: step-by-step flows, timing, UI, prices, and configuration
+values.
+
+**Status: v0.** Early: the model and wizard are still being refined from real runs.
+Expect the schema and the wizard's steps to change.
 
 ## Install
 
@@ -16,8 +21,8 @@ against a schema. The map holds behavior only, never code.
 
 | Command | What it does |
 |---|---|
-| `/ontology setup` | Onboarding wizard: choose storage and vocabulary, survey the repo, approve the seed, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md` |
-| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed (from recent commits, or as you name them), compare, and fix the map behind an approval |
+| `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions, survey the repo for a skeleton map, approve the seed, check that the map answers each question and record the expected answer, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
+| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, and mark each area reviewed |
 | `/ontology <question>` | Answer from the map, e.g. "how does checkout work", "who can refund an order", "what depends on billing" |
 
 The skill also loads on its own when a coding task starts in a repo that has a
@@ -29,15 +34,63 @@ X", "where is X handled", "how does X work".
 
 ## How it works
 
+- **What belongs in the map.** Stable domain behavior an agent needs to orient: who
+  acts, what they can do, which things the domain deals with, and which promises hold.
+  Step flows, timing, UI, prices, and configuration values are better found in the code
+  and config, so the map leaves them out. It still stands alone: it never links to the
+  repo's docs or code.
+- **Competency questions.** The wizard first drafts 5–10 questions the map must answer
+  for an agent in this repo, such as "Who can refund an order?" or "What data never
+  leaves the phone?". Questions about step order, timing, UI, or settings are left out.
+  You accept or edit them, and they are saved in `schema.json` as
+  `competency_questions`, each with the `answered_by` ids that answer it, an `expected`
+  answer of one to three sentences, and a `status` (`answered` or `out_of_scope`).
+  Agents change them with `ontology.py questions list | add | update | remove`, not by
+  editing `schema.json`. After the seed is applied, the wizard fills `answered_by`,
+  tries to answer each question from the map alone, writes down the answer it expects,
+  and marks a question out of scope (with your OK) when the code answers it better.
+  `summary` marks each question `[answered]`, `[open]`, or `[out of scope]` and shows its
+  expected answer. `/ontology refresh` answers each question again and treats a
+  mismatch with `expected` as a finding: either the map is wrong or the behavior changed.
+- **Warnings.** `validate` errors on an `answered_by` id that does not exist, and warns
+  (exit 0) about open questions, answered questions with no `expected` answer,
+  Capabilities with no area, Rules that constrain nothing, and Concepts, Capabilities,
+  or Rules that serve no question.
+- **Rules are scoped promises.** A Rule is a business promise the system can break, such
+  as "the owner never pays for a failed setup"; how and when a charge is settled stays in
+  the code. A physical limit the system cannot break goes in a Concept's definition
+  instead. A Rule says where it holds when that is not everywhere ("on this phone"), and
+  an identity Rule says how the thing is recognised. `rules --id X` lists the Rules on X,
+  on the concepts X changes or reads, and on X's area and its ancestors, each with the
+  path it came through.
+- **Concept modeling.** A real-world thing and the system's record of it are separate
+  Concepts when their lifecycles differ. A derived value, such as a balance, says in its
+  definition what it is derived from and links with `derived_from`. Kinds with different
+  permissions are a Concept with states or an `is_a` hierarchy plus one Rule per level;
+  the catalog of members stays in the code.
+- **Skeleton first.** The default seed is about 20–40 entries: areas, actors, the main
+  capabilities, the core concepts, and the business-level rules. The wizard checks every
+  Rule against the code itself before you review the seed. Afterwards it offers to
+  deepen one area at a time.
+- **Overlap report.** After the map is written, the wizard lists where it repeats the
+  repo's existing glossary or rules documents, by document and section. The report is
+  for you only: the map never links to or imports those documents and stands alone.
 - **Store.** `<repo>/.ontology/` holds `schema.json` (the allowed types and relations)
-  and `graph.jsonl` (an append-only log of changes, replayed on read). Override the
-  location with `ONTOLOGY_DIR`.
+  and `graph.jsonl` (an append-only log of changes, replayed on read). A batch is
+  stored as one synced line, so a crash leaves it wholly applied or wholly absent; a
+  truncated last line is skipped with a warning.
+  Override the location with `ONTOLOGY_DIR`.
 - **Local first.** By default `.ontology/.gitignore` ignores the whole directory, so the
   map stays on your machine. Choose **Shared** in the wizard to commit it for teammates'
   agents.
 - **Behavior only.** The `application` template defines Area, Actor, Capability, Concept,
   Process, Event, Rule, and Decision, plus relations such as `part_of`, `uses`,
-  `realized_by`, `triggers`, `emits`, `changes`, `constrains`, and `governs`. Nothing in
+  `realized_by`, `triggers`, `emits`, `changes`, `constrains`, and `governs`. Concepts
+  link with `owns`, `identified_by`, `derived_from`, or `is_a`, and `relates_to` is the
+  fallback when none fits. A `changes` link can carry `from_state` and `to_state` (each one state or
+  a list) to record a lifecycle step. Link props are closed per relation, and
+  `neighbors` shows them. Processes carry no step list; step flows stay in the code. An Area carries a
+  `reviewed` date. Nothing in
   the graph points at code: no file paths, languages, frameworks, vendors, tables, or
   endpoints. Each type rejects properties it does not define, and the engine refuses a
   `sources` field. The `empty` template starts with no types. Either way, `schema.json`
@@ -45,13 +98,27 @@ X", "where is X handled", "how does X work".
 - **Checked writes.** `scripts/ontology.py` rejects a write that names an unknown type or
   relation, misses a required property, breaks an enum, connects the wrong types, exceeds
   a relation's cardinality, closes a cycle in an acyclic relation, links to a missing
-  entity, or uses a property named like a secret. `apply` runs a batch all or nothing.
+  entity, uses a property named like a secret, puts a prop on a link that its relation
+  does not take, or sets a `from_state` or `to_state` that is not one of the target
+  concept's `states`. An explicit id must use its type's prefix. `apply` runs a batch
+  all or nothing. Re-linking with different
+  props updates the link; an identical repeat is a no-op.
+- **Corrections.** `rename --id OLD --to NEW` changes an id and repoints all its
+  relations. `merge --from DUP --into KEEP` joins two entities of the same type: it
+  moves DUP's relations onto KEEP, adds DUP's name to KEEP's aliases where the type has
+  them, and removes DUP, in one atomic write. It refuses when DUP has differing props or
+  conflicting edges and names each conflict; `--force` proceeds and lists what it
+  dropped. Both also work as batch ops. `rename`, `merge`, and `remove` keep each
+  question's `answered_by` in step; a question that loses its last id goes back to
+  open. The wizard uses `merge` for duplicates found across parallel surveys.
 - **No drift detection.** Because the map has no links to code, the engine cannot tell
-  when code changes. `/ontology refresh` has the agent read recent commits, decide which
-  areas' behavior they touched, and review those areas against the code.
+  when code changes. `/ontology refresh` has the agent read the commits since each
+  area's `reviewed` date, decide which areas' behavior they touched, and review those
+  areas against the code.
 - **What the agent may change.** It adds behavior it confirmed in code and corrects
   entities the code contradicts in the area it touched, then lists those writes. It asks
-  before removing an entity, changing a Decision or Rule, or editing the schema.
+  before removing or merging an entity, changing a Decision or Rule, or editing the
+  schema.
 
 ## Requirements
 
@@ -61,8 +128,8 @@ git the engine stores the map at the repo root; without it, in the current direc
 ## Conventions
 
 - **Finding dispositions:** not a review skill. Its writes follow the same split:
-  confirmed additions and corrections are applied and reported; removals and intent
-  records (Decision, Rule, schema) are ask-user.
+  confirmed additions and corrections are applied and reported; removals, merges, and
+  intent records (Decision, Rule, schema) are ask-user.
 - **Dual-runtime:** Claude Code only (plus omp/pi via the adapter line). It is not yet
   mirrored for Hermes. A port needs `scripts/` and `templates/` mirrored into the skill
   directory and a "Resource paths" section, per

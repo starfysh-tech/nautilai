@@ -9,25 +9,66 @@ argument-hint: "[setup | refresh | <question>]"
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.
 
 A typed graph of how this repo's application works, stored in `<repo>/.ontology/`.
-`schema.json` says which types and relations exist; `graph.jsonl` is an append-only log
-of changes. The engine rejects any write that breaks the schema.
+`schema.json` says which types and relations exist and may list the competency
+questions the map is meant to answer; `graph.jsonl` is an append-only log of changes.
+The engine rejects any write that breaks the schema.
 
 ## What belongs in it
 
-Behavior only. Describe what the system does, for whom, with which domain things, under
-which rules, and why, in the domain's own words. Code does not belong anywhere in the
-graph: no file paths, line numbers, languages, frameworks, libraries, vendors, classes,
-functions, tables, endpoints, or queues, in any property, name, or summary. Name an
-outside system by its role ("Payment provider"), not its product. A good test: the entry
-should stay true if the code were rewritten on a different stack.
+The map holds stable domain behavior an agent needs to orient: who acts, what they can
+do, which things the domain deals with, and which promises hold. Do not force in what is
+better found elsewhere. Step-by-step flows, timing, UI, prices and configuration values
+live in the code and config; leave them out rather than squeeze them in. The map still
+stands alone: it never links to or refers to the repo's docs or code.
 
-A `Rule` or `Decision` is a business promise or policy, such as what something costs or
-what data never leaves the device. Step order, retries, waits, timeouts and when a charge
-is settled are implementation, so leave them out.
+Behavior only, in the domain's own words. Code does not belong anywhere in the graph: no
+file paths, line numbers, languages, frameworks, libraries, vendors, classes, functions,
+tables, endpoints, or queues, in any property, name, or summary. Name an outside system
+by its role ("Payment provider"), not its product. A good test: the entry should stay
+true if the code were rewritten on a different stack.
+
+A `Rule` or `Decision` is a business promise or policy, such as who may refund an order
+or what data never leaves the device. Promises about who pays, when someone is owed
+something, and what they never lose belong in the map: "the owner never pays for a failed
+setup" is a Rule. The mechanics behind such a promise are implementation, so leave them
+out: step order, retries, waits, timeouts, when a charge is settled, and how a ledger
+records it.
+
+A Rule is a promise the system can break, so breaking it is a bug. A physical or outside
+constraint the system cannot break, such as "the device only joins 2.4 GHz networks",
+is not a Rule. State it in the definition of the Concept it limits.
+
+Every Rule says where it holds when it does not hold everywhere, for example "on this
+phone" or "for the same account". Claiming more than the code delivers is an error: "the
+same hardware is never charged twice" was wrong because it held only against the list
+stored on one phone. A Rule about identity also says how the thing is recognised, in
+domain terms: "a device is recognised by its hardware identity, even when its name
+changes", not only "a device is recognised".
+
+Keep it small. Record what helps answer the competency questions that `summary` prints.
+A screen is not a Concept, and a timer or poller is not an Actor. Link concepts with
+`owns`, `identified_by`, `derived_from`, or `is_a`; `relates_to` is the fallback when
+none fits. Record a lifecycle step as a `changes` link with `from_state` and `to_state`.
+
+- **A thing and the record of it.** When a real-world thing and the system's record of
+  it have different lifecycles, keep them as two Concepts linked with a typed relation,
+  for example a physical device and the owner's saved entry for it. Never give one
+  Concept states from both.
+- **Derived values.** A Concept whose value is derived, such as a balance or a total,
+  says in its definition what it is derived from, in domain terms ("free credits plus
+  purchased credits minus credits used"), and links to those Concepts with
+  `derived_from`. Exact numbers and prices stay out.
+- **Kinds with different permissions.** When kinds of a thing are allowed different
+  things, such as fully and partially supported device models, model the kind as a
+  Concept with `states` or as an `is_a` hierarchy, and add one Rule for what each level
+  permits. The catalog of individual members stays in the code.
 
 The engine enforces the structural part. Each type accepts only its defined properties,
 so a property such as `framework` or `path` is rejected, and a `sources` field is
-refused. Free text it cannot police; keeping code out of names and summaries is on you.
+refused. Link props are closed per relation: `changes` takes `from_state` and `to_state`
+(each one state or a list of states), `relates_to` takes `kind` and `note`, and the rest take
+none. An `add` with an explicit id must use the type's prefix. Free text it cannot
+police; keeping code out of names and summaries is on you.
 
 ## Engine
 
@@ -58,8 +99,10 @@ Python 3.10+ and nothing else. It finds the store at `$ONTOLOGY_DIR`, else
    Then narrow down:
    - `find --text <word>` or `find --type <Type>` to locate something by name.
    - `get --id <id>` for one entity and its relations.
-   - `neighbors --id <id> --depth 2` for what surrounds it (`--rel`, `--dir in|out`).
+   - `neighbors --id <id> --depth 2` for what surrounds it (`--rel`,
+     `--direction in|out|both`).
    - `path --from <id> --to <id>` for how two parts connect.
+   - For a question of a known shape, use the query recipes below.
 3. **Treat it as a map, not as proof.** The graph says what the system should do; the
    code says what it does. The map cannot tell you where behavior lives, so find the
    code yourself, and cite it as `file:line` from the code, never from the graph.
@@ -70,48 +113,118 @@ Python 3.10+ and nothing else. It finds the store at `$ONTOLOGY_DIR`, else
    - a correction to an entity in the area you touched that the code contradicts
 
    Ask the user first, and never decide alone, for:
-   - removing an entity
+   - removing or merging an entity
    - adding or changing a `Decision` or `Rule` (these record intent, not code)
+   - adding, changing or removing a competency question
    - editing `schema.json`
 5. **Never record a secret.** The engine rejects properties named like secrets
    (`password`, `token`, `api_key`, …) but cannot see values.
 
 The log is append-only, so every applied write is recoverable from `graph.jsonl`;
-`compact` keeps a `.bak`.
+`compact` keeps timestamped backups.
+
+## Query recipes
+
+| Question | Run |
+|---|---|
+| What does the map answer, and what is still open? | `summary` (each question is marked `[answered]`, `[open]` or `[out of scope]`, with its expected answer) |
+| What rules apply to X? | `rules --id X`: rules on X, on the concepts X changes or reads, and on X's area and its ancestors, each with `via` saying why it applies |
+| Who can do X? | `neighbors --id X --rel uses --direction in` |
+| What changes concept C, and how? | `neighbors --id C --rel changes --direction in`; each link shows its `from_state` and `to_state` |
+| Why is X like this? | `neighbors --id X --rel governs --direction in` |
+| What owns C? | `neighbors --id C --rel owns --direction in` |
+| What identifies C? | `neighbors --id C --rel identified_by --direction out` |
+| What does area A cover? | `neighbors --id A --rel part_of --direction in` |
+| What does X depend on? | `neighbors --id X --rel depends_on --direction out` |
+
+If a question has no recipe and the map cannot answer it, the answer is probably better
+found in the code. Read the code; do not grow the map to cover it.
 
 ## Command reference
 
 | Command | Purpose |
 |---|---|
 | `status` | Whether a store exists, where, shared or local, counts |
-| `summary [--limit N]` | Markdown overview: counts by type, then the main areas, actors, capabilities |
+| `summary [--limit N]` | Markdown overview: counts by type, the main areas, actors, capabilities, the rules, and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
 | `types` | The schema: every type, property, and relation with its description |
 | `find [--type T] [--where JSON] [--text S]` | Search entities |
 | `get --id ID` | One entity with incoming and outgoing relations |
-| `neighbors --id ID [--rel R] [--dir in\|out\|both] [--depth N]` | Walk the graph |
+| `neighbors --id ID [--rel R] [--direction in\|out\|both] [--depth N]` | Walk the graph, showing each link's props (`--dir` still works) |
+| `rules --id ID` | The Rules that apply to an entity, each with `via`: on it directly, on a concept it changes or reads, or on its area or an ancestor area |
+| `questions list` | The competency questions, numbered, with `answered_by`, `expected` and `status` |
+| `questions add --text T [--answered-by a,b] [--expected E] [--status answered\|out_of_scope]` | Add a question |
+| `questions update --n N [--text T] [--answered-by a,b] [--expected E] [--status answered\|out_of_scope\|open]` | Change question N |
+| `questions remove --n N` | Remove question N |
 | `path --from ID --to ID [--max-depth N]` | Shortest connection, either direction |
-| `add --type T --props JSON [--id ID]` | Add an entity; id defaults to `<prefix>:<slug of name>` |
+| `add --type T --props JSON [--id ID]` | Add an entity; id defaults to `<prefix>:<slug of name>`, and an explicit id must start with the type's prefix |
 | `update --id ID [--set JSON] [--unset a,b]` | Change properties |
-| `remove --id ID` | Remove an entity and every relation touching it |
-| `link` / `unlink --from ID --rel R --to ID [--props JSON]` | Add or remove a relation; a repeated link is a no-op |
+| `remove --id ID` | Remove an entity and every relation touching it, and drop it from every question's `answered_by` |
+| `rename --id OLD --to NEW` | Change an id and repoint all its relations and every question's `answered_by` |
+| `merge --from DUP --into KEEP [--force]` | Same type only: move DUP's relations onto KEEP, add DUP's name to KEEP's aliases where the type has them, point questions at KEEP, remove DUP. Refuses when DUP has differing props or conflicting edges and names each conflict; `--force` proceeds and lists what was dropped. Ask the user first |
+| `link` / `unlink --from ID --rel R --to ID [--props JSON]` | Add or remove a relation. An identical repeat is a no-op; the same link with different props reports `updated` |
 | `apply --file F\|- [--dry-run]` | Apply a JSONL batch; all or nothing |
-| `validate` | Re-check the whole graph, e.g. after editing the schema |
-| `compact` | Rewrite the log as a snapshot |
+| `validate` | Re-check the whole graph, e.g. after editing the schema. Returns `valid`, `errors` and `warnings` (see below) |
+| `compact` | Rewrite the log as a snapshot; keeps original timestamps and the 5 newest backups |
 | `init --template application\|empty [--shared] [--force]` | Create the store (the wizard runs this) |
 
+Global flag: `--compact` prints one-line JSON instead of indented JSON.
+
 Exit codes: 0 success, 1 validation failure or not found, 2 bad usage or no store.
-Errors print to stderr and name the failing op.
+Errors print to stderr and name the failing op. A name with no ASCII letters or digits
+cannot make an id; pass `--id` (or `"id"` in a batch).
+
+### Competency questions and `validate`
+
+`schema.json` lists `competency_questions`. Change them with the `questions` command,
+never by editing `schema.json` by hand. A stored question looks like this:
+
+```json
+{"question": "Who can refund an order?", "answered_by": ["cap:refund-an-order", "actor:support-agent"], "expected": "A support agent can refund an order, and never for more than was paid.", "status": "answered"}
+```
+
+`status` is `answered` or `out_of_scope`; a question with neither is open, and
+`questions update --status open` reopens one. `expected` is the answer the map should
+give, in one to three sentences. `rename`, `merge` and `remove` keep `answered_by` in
+step; a question that loses its last id goes back to open.
+
+`validate` reports an `answered_by` id that does not exist as an error. It reports these
+as warnings and still exits 0:
+
+- a question with no answers that is not `out_of_scope`
+- an answered question with no `expected` answer
+- a Capability with no `part_of`
+- a Rule that constrains nothing
+- a Concept, Capability or Rule that serves no question: it is in no `answered_by` list
+  and not one hop from an entry that is
+
+Treat warnings as gaps to fix or to leave out on purpose, not as noise.
 
 ### Batch format
 
 One JSON object per line. `apply` checks the whole batch against the graph as it would
-be after each earlier line, and writes nothing if any line fails.
+be after each earlier line, and writes nothing if any line fails. The engine stores a
+batch as one line of the log, so a crash leaves the batch wholly applied or wholly
+absent; a truncated last line is ignored with a warning.
 
 ```jsonl
 {"op":"add","type":"Area","props":{"name":"Billing","responsibility":"Charges customers and records what they owe"}}
+{"op":"add","type":"Actor","props":{"name":"Support agent","kind":"person"}}
 {"op":"add","type":"Capability","props":{"name":"Refund an order","summary":"Return a customer's money for an order"}}
+{"op":"add","type":"Concept","props":{"name":"Order","definition":"A customer's request to buy items","states":["placed","paid","refunded"]}}
+{"op":"add","type":"Concept","props":{"name":"Cust","definition":"A person or business that buys from us"}}
+{"op":"add","type":"Concept","props":{"name":"Client","definition":"A person or business that buys from us"}}
+{"op":"add","type":"Rule","props":{"name":"Refund at most what was paid","statement":"A refund never exceeds the amount paid for the order","severity":"must"}}
 {"op":"link","from":"cap:refund-an-order","rel":"part_of","to":"area:billing"}
+{"op":"link","from":"actor:support-agent","rel":"uses","to":"cap:refund-an-order"}
+{"op":"link","from":"cap:refund-an-order","rel":"changes","to":"term:order","props":{"from_state":"paid","to_state":"refunded"}}
+{"op":"link","from":"rule:refund-at-most-what-was-paid","rel":"constrains","to":"cap:refund-an-order"}
+{"op":"link","from":"term:cust","rel":"owns","to":"term:order"}
 {"op":"update","id":"area:billing","set":{"summary":"Owns every movement of money"}}
-{"op":"remove","id":"cap:legacy-credit"}
-{"op":"unlink","from":"area:billing","rel":"depends_on","to":"actor:old-payment-provider"}
+{"op":"rename","id":"term:cust","to":"term:customer"}
+{"op":"update","id":"term:customer","set":{"name":"Customer"}}
+{"op":"merge","from":"term:client","into":"term:customer"}
 ```
+
+The other ops are `{"op":"remove","id":ID}` and
+`{"op":"unlink","from":ID,"rel":R,"to":ID}`. A `merge` line takes `"force": true` to
+proceed past conflicts.

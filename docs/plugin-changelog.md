@@ -14,6 +14,40 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-11-29
+
+- **ontology**: the first real run on an app produced a map agents could not use well: 79 rules
+  against 23 capabilities, the same behavior recorded twice by parallel surveys, screens and
+  timers entered as concepts and actors, and one untyped `relates_to` carrying 27 different
+  meanings. Setup now starts by agreeing 5–10 competency questions, the questions the map must
+  answer for an agent, and seeds only a skeleton of about 20–40 entries that serves them;
+  processes, events, and decisions are added one area at a time on request. Concepts now link
+  with `owns`, `identified_by`, or `derived_from`, `merge` and `rename` fix duplicates and ids
+  without hand edits, and the report lists overlap with the repo's existing docs without the map
+  ever linking to them. The plugin is marked v0 while the model settles. See
+  [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+- **ontology**: reviewers of the second real run found the map could not answer its own
+  competency questions, and one answer it gave was wrong. They also found that `merge` silently
+  dropped data and that a partial write could leave the store unreadable. The owner then set a
+  first principle: the map should not hold what is better found elsewhere, so step flows,
+  timing, UI, prices and configuration values stay in the code. Each question now records the
+  entries that answer it, setup tries to answer every question from the map alone and marks the
+  rest out of scope, and `validate` warns about open questions and entries that serve none. The
+  main agent confirms every Rule in the code itself, `merge` refuses on conflicts unless forced,
+  and a batch is written in one synced write. See [the skill](../ontology/skills/ontology/SKILL.md).
+- **ontology**: two reviews of a later run on an iOS app found rules that claimed more than
+  the code delivered ("the same hardware is never charged twice" held only against the list
+  on one phone), a physical limit of the device recorded as a promise, one concept carrying the
+  states of both a device and the owner's saved entry for it, and an identity rule shortened
+  until it no longer said how a device is recognised. Questions also had no recorded answer, so
+  a later run could not tell when the map's answer drifted. Each question now carries an
+  `expected` answer that refresh checks, agents change questions through a `questions` command
+  instead of editing `schema.json`, and `rules --id` finds the rules that reach an entity
+  through its concepts and its area. The guidance now says a Rule is a scoped promise the
+  system can break, keeps promises about who pays while leaving settlement mechanics in the
+  code, and has the setup report list each vocabulary exception for the owner to confirm. See
+  [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+
 ## 2026-11-28
 
 - **ontology** (new plugin): coding agents rebuild their picture of an application from scratch

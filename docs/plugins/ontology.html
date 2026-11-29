@@ -39,14 +39,14 @@
 
   <section id="what">
     <h2>What it does</h2>
-    <p>It keeps a typed graph of how the repo’s application works, in the domain’s own words: areas of responsibility, actors, capabilities, domain concepts, processes, events, rules, and decisions. It records behavior, never the stack, so the map stays true through a rewrite. An onboarding wizard seeds the graph from the repo, and agents orient with it before opening files. Every write is checked against a schema. Nothing in the graph points at code, not even a file path.</p>
+    <p>It keeps a typed graph of how the repo’s application works, in the domain’s own words: areas of responsibility, actors, capabilities, domain concepts, processes, events, rules, and decisions. It records behavior, never the stack, so the map stays true through a rewrite. An onboarding wizard seeds the graph from the repo, and agents orient with it before opening files. Every write is checked against a schema. Nothing in the graph points at code, not even a file path. It leaves out what is better found in the code and config: step-by-step flows, timing, UI, prices, and configuration values. The plugin is at v0: the model and the wizard are still being refined from real runs.</p>
   </section>
 
   <section id="commands">
     <h2>Commands / skills</h2>
     <ul class="skill-list">
-      <li><div class="sk-name">/ontology setup</div><p>Onboarding wizard: choose local or shared storage and a vocabulary, survey the repo, approve the seed, and optionally add a pointer to <code>CLAUDE.local.md</code> or <code>CLAUDE.md</code>.</p><div class="sk-triggers">“set up the ontology”, “map this codebase”</div></li>
-      <li><div class="sk-name">/ontology refresh</div><p>Review the map against the code: pick the areas whose behavior recent commits touched, compare, and fix the map behind an approval.</p><div class="sk-triggers">explicit slash form only</div></li>
+      <li><div class="sk-name">/ontology setup</div><p>Onboarding wizard: choose local or shared storage and a vocabulary, agree the competency questions, survey the repo for a skeleton map, approve the seed, check that the map answers each question and record the expected answer, optionally add a pointer to <code>CLAUDE.local.md</code> or <code>CLAUDE.md</code>, and read the report, which lists each vocabulary exception for you to confirm.</p><div class="sk-triggers">“set up the ontology”, “map this codebase”</div></li>
+      <li><div class="sk-name">/ontology refresh</div><p>Review the map against the code: pick the areas whose behavior changed since each area's reviewed date, plus the gaps <code>validate</code> reports, compare, fix the map behind an approval, re-check each question against its expected answer, and mark each area reviewed.</p><div class="sk-triggers">explicit slash form only</div></li>
       <li><div class="sk-name">/ontology &lt;question&gt;</div><p>Answer from the map. The skill also loads on its own when a coding task starts in a repo with a <code>.ontology/</code> directory.</p><div class="sk-triggers">“what depends on X”, “where is X handled”, “how does X work”</div></li>
     </ul>
   </section>
@@ -61,28 +61,39 @@
       <div class="flow-arrow" aria-hidden="true"></div>
       <div class="flow-step"><span class="fs-num">3</span><span class="fs-body"><span class="fs-label">create the store</span><span class="fs-sub">ontology.py init</span></span></div>
       <div class="flow-arrow" aria-hidden="true"></div>
-      <div class="flow-step"><span class="fs-num">4</span><span class="fs-body"><span class="fs-label">survey the repo</span></span></div>
+      <div class="flow-step"><span class="fs-num">4</span><span class="fs-body"><span class="fs-label">agree competency questions</span><span class="fs-sub">schema.json</span></span></div>
       <div class="flow-arrow" aria-hidden="true"></div>
-      <div class="flow-step"><span class="fs-num">5</span><span class="fs-body"><span class="fs-label">dry-run the seed</span><span class="fs-sub">apply --dry-run</span></span></div>
+      <div class="flow-step"><span class="fs-num">5</span><span class="fs-body"><span class="fs-label">survey a skeleton</span></span></div>
       <div class="flow-arrow" aria-hidden="true"></div>
-      <div class="flow-step"><span class="fs-num">6</span><span class="fs-body"><span class="fs-label">you approve</span></span></div>
+      <div class="flow-step"><span class="fs-num">6</span><span class="fs-body"><span class="fs-label">you approve the seed</span><span class="fs-sub">apply --dry-run</span></span></div>
       <div class="flow-arrow" aria-hidden="true"></div>
       <div class="flow-step"><span class="fs-num">7</span><span class="fs-body"><span class="fs-label">write the graph</span><span class="fs-sub">ontology.py apply</span></span></div>
+      <div class="flow-arrow" aria-hidden="true"></div>
+      <div class="flow-step"><span class="fs-num">8</span><span class="fs-body"><span class="fs-label">answer each question, report</span><span class="fs-sub">ontology.py validate</span></span></div>
     </div>
     <p>The map has no links to code, so it cannot detect drift by itself. A refresh is a review the agent runs against recent changes.</p>
     <div class="flow">
-      <div class="flow-step"><span class="fs-num">1</span><span class="fs-body"><span class="fs-label">read recent commits</span><span class="fs-sub">/ontology refresh</span></span></div>
+      <div class="flow-step"><span class="fs-num">1</span><span class="fs-body"><span class="fs-label">read commits since each area's review</span><span class="fs-sub">/ontology refresh</span></span></div>
       <div class="flow-arrow" aria-hidden="true"></div>
       <div class="flow-step"><span class="fs-num">2</span><span class="fs-body"><span class="fs-label">pick affected areas</span></span></div>
       <div class="flow-arrow" aria-hidden="true"></div>
       <div class="flow-step"><span class="fs-num">3</span><span class="fs-body"><span class="fs-label">compare code with map</span></span></div>
       <div class="flow-arrow" aria-hidden="true"></div>
       <div class="flow-step"><span class="fs-num">4</span><span class="fs-body"><span class="fs-label">you approve fixes</span></span></div>
+      <div class="flow-arrow" aria-hidden="true"></div>
+      <div class="flow-step"><span class="fs-num">5</span><span class="fs-body"><span class="fs-label">mark areas reviewed</span><span class="fs-sub">update</span></span></div>
     </div>
     <ul>
+      <li>The map holds stable domain behavior an agent needs to orient: who acts, what they can do, which things the domain deals with, and which promises hold. Step flows, timing, UI, prices, and configuration values are better found in the code and config, so it leaves them out.</li>
+      <li>The wizard first drafts 5–10 competency questions the map must answer for an agent in the repo. You accept or edit them; they are saved in <code>schema.json</code>, and the survey records only what helps answer them.</li>
+      <li>The default seed is a skeleton of about 20–40 entries: areas, actors, the main capabilities, the core concepts, and the business-level rules. The wizard confirms every Rule in the code itself before you review the seed.</li>
+      <li>After the seed is written, the wizard records which entries answer each question, tries to answer each one from the map alone, writes down the answer it expects, and marks a question out of scope (with your OK) when the code answers it better. <code>summary</code> marks each question answered, open, or out of scope and shows its expected answer. A refresh answers each question again; a mismatch means the map is wrong or the behavior changed.</li>
+      <li>A Rule is a business promise the system can break, such as “the owner never pays for a failed setup”. How and when a charge is settled stays in the code, and a physical limit the system cannot break goes in a concept’s definition instead. A Rule says where it holds when that is not everywhere, and an identity Rule says how the thing is recognised.</li>
+      <li>A real-world thing and the system’s record of it stay separate concepts when their lifecycles differ. A derived value says what it is derived from. Kinds with different permissions get one Rule per level; the catalog of members stays in the code.</li>
+      <li>The report also lists where the map repeats the repo's existing glossary or rules documents, by document and section. That list is for you only: the map never links to those documents and stands alone.</li>
       <li><code>.ontology/schema.json</code> defines the allowed types and relations; <code>.ontology/graph.jsonl</code> is an append-only log replayed on read.</li>
       <li>By default <code>.ontology/.gitignore</code> ignores the whole directory, so the map stays local. The wizard's Shared option makes it committable.</li>
-      <li>The agent adds behavior it confirmed in code and corrects entities the code contradicts in the area it touched, then lists those writes. It asks before removing an entity, changing a Decision or Rule, or editing the schema.</li>
+      <li>The agent adds behavior it confirmed in code and corrects entities the code contradicts in the area it touched, then lists those writes. It asks before removing or merging an entity, changing a Decision or Rule, or editing the schema.</li>
       <li>The graph holds behavior only. Types accept only the properties they define and the engine refuses a <code>sources</code> field, so no file path, language, framework, vendor, table, or endpoint can be recorded.</li>
     </ul>
     <details class="tech">
@@ -90,9 +101,16 @@
       <div class="tech-body">
         <ul>
           <li><code>scripts/ontology.py</code> is the engine: Python standard library only.</li>
-          <li>Writes are rejected for an unknown type or relation, a missing required property, a value outside an enum, the wrong endpoint types, a cardinality breach, a cycle in an acyclic relation, a link to a missing entity, or a property named like a secret.</li>
+          <li>Writes are rejected for an unknown type or relation, a missing required property, a value outside an enum, the wrong endpoint types, a cardinality breach, a cycle in an acyclic relation, a link to a missing entity, a property named like a secret, or a link prop its relation does not take, or a <code>from_state</code> or <code>to_state</code> outside the concept's states.</li>
           <li><code>apply</code> checks a JSONL batch line by line against the graph as it would be after each earlier line, and writes nothing if any line fails.</li>
-          <li>Removing an entity removes every relation touching it. A repeated link is a no-op.</li>
+          <li>A batch is stored as one synced line of the log, so a crash leaves it wholly applied or wholly absent; a truncated last line is skipped with a warning.</li>
+          <li><code>questions list|add|update|remove</code> manages the competency questions, so agents never edit <code>schema.json</code> by hand. <code>rename</code>, <code>merge</code>, and <code>remove</code> keep each question’s <code>answered_by</code> in step; a question that loses its last id goes back to open.</li>
+          <li><code>rules --id X</code> lists the Rules on X, on the concepts X changes or reads, and on X’s area and its ancestors, each with <code>via</code>. <code>neighbors</code> shows link props.</li>
+          <li>Removing an entity removes every relation touching it. An identical repeated link is a no-op; the same link with different props is updated.</li>
+          <li><code>rename --id OLD --to NEW</code> changes an id and repoints its relations. <code>merge --from DUP --into KEEP</code> joins two entities of the same type: DUP's relations move to KEEP, DUP's name joins KEEP's aliases where the type has them, and DUP is removed, atomically. It refuses when DUP has differing props or conflicting edges and names each conflict; <code>--force</code> proceeds and lists what it dropped. Both also run as batch ops.</li>
+          <li>Concepts link with <code>owns</code>, <code>identified_by</code>, <code>derived_from</code>, or <code>is_a</code>; <code>relates_to</code> is the fallback. A <code>changes</code> link can carry <code>from_state</code> and <code>to_state</code>, each one state or a list. Link props are closed per relation. An explicit id must use its type’s prefix.</li>
+          <li><code>validate</code> errors on an <code>answered_by</code> id that does not exist, and warns about open questions, answered questions with no expected answer, Capabilities with no area, Rules that constrain nothing, and entries that serve no question. An Area carries a <code>reviewed</code> date.</li>
+          <li><code>compact</code> keeps the original timestamps and the 5 newest backups. <code>neighbors --direction in|out|both</code> walks one way; the global <code>--compact</code> flag prints one-line JSON.</li>
           <li>Templates: <code>application</code> (Area, Actor, Capability, Concept, Process, Event, Rule, Decision) and <code>empty</code>.</li>
           <li><code>ONTOLOGY_DIR</code> overrides the store location. Exit codes: 0 success, 1 validation failure or not found, 2 bad usage or no store.</li>
         </ul>
