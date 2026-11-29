@@ -52,7 +52,8 @@
         "name": {"type": "string"},
         "definition": {"type": "string"},
         "aliases": {"type": "array"},
-        "avoid": {"type": "array"},
+        "avoid": {"type": "array", "description": "Words that mean this concept but should not be used for it (banned synonyms)"},
+        "distinct_from": {"type": "array", "description": "Words that sound related but mean something else, each with how it differs, e.g. 'charge: a reservation is not a payment'"},
         "states": {"type": "array"}
       }
     },
@@ -88,7 +89,9 @@
         "name": {"type": "string"},
         "statement": {"type": "string"},
         "severity": {"enum": ["must", "should"]},
-        "rationale": {"type": "string"}
+        "rationale": {"type": "string"},
+        "basis": {"enum": ["confirmed_in_code", "stated_by_owner"], "description": "Where the rule comes from: read in the code, or stated by the owner"},
+        "reviewed": {"type": "string", "description": "When this rule was last reviewed against the code, as a date (YYYY-MM-DD)"}
       }
     },
     "Decision": {

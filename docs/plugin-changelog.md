@@ -47,6 +47,18 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
   system can break, keeps promises about who pays while leaving settlement mechanics in the
   code, and has the setup report list each vocabulary exception for the owner to confirm. See
   [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+- **ontology**: a review of Frank Coyle's talk "Ontologies as Guardrails for Agents" pointed
+  at the gap the map still left: the agent proposes, the ontology should permit, and type
+  safety is not business correctness. Agents read the rules but never checked a change against
+  them, and a rule could not say whether anyone had confirmed it in the code. A coding task now
+  ends by checking each must-level rule on what it changed, with code evidence, and stops to ask
+  when one breaks. Rules record whether they were confirmed in code or stated by the owner, and
+  when they were last reviewed, so an owner's intent is not read as proof. A Rule must name a
+  mistake that would still compile, which sends facts back to concept definitions. Setup agrees
+  the core names, their banned synonyms and their confusable words before parallel surveys
+  start, because surveys that named things on their own produced duplicates to merge.
+  `validate` now flags colliding names and code-like text, and refresh reports which rules no
+  test would catch. See [the skill](../ontology/skills/ontology/SKILL.md).
 
 ## 2026-11-28
 

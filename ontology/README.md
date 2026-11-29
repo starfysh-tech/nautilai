@@ -21,13 +21,15 @@ Expect the schema and the wizard's steps to change.
 
 | Command | What it does |
 |---|---|
-| `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions, survey the repo for a skeleton map, approve the seed, check that the map answers each question and record the expected answer, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
-| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, and mark each area reviewed |
+| `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions and the core Concept names, survey the repo for a skeleton map, approve the seed, check that the map answers each question and record the expected answer, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
+| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, report a test for each must-level Rule (or "no test found"), and mark each area reviewed |
 | `/ontology <question>` | Answer from the map, e.g. "how does checkout work", "who can refund an order", "what depends on billing" |
 
 The skill also loads on its own when a coding task starts in a repo that has a
 `.ontology/` directory. It orients with `summary`, `find`, and `neighbors`, then records
-behavior it confirms in code.
+behavior it confirms in code. Before it finishes a task, it runs `rules --id` on each
+capability or concept it changed and says, per must-level Rule, whether the change keeps
+it, citing the code; if a Rule no longer holds, it stops and asks.
 
 Natural-language triggers: "set up the ontology", "map this codebase", "what depends on
 X", "where is X handled", "how does X work".
@@ -52,17 +54,34 @@ X", "where is X handled", "how does X work".
   `summary` marks each question `[answered]`, `[open]`, or `[out of scope]` and shows its
   expected answer. `/ontology refresh` answers each question again and treats a
   mismatch with `expected` as a finding: either the map is wrong or the behavior changed.
+- **Vocabulary first.** Before the survey, the wizard drafts the core Concept names with
+  their `aliases`, `avoid` (banned synonyms, such as "client" for Customer) and
+  `distinct_from` (words that sound related but mean something else, as `"word: how it
+  differs"`). You agree the list, and every survey subagent names things from it, so
+  parallel surveys do not invent duplicates. Each `find --text` hit says which property
+  `matched`, so a hit on an alias or an `avoid` word is visible.
 - **Warnings.** `validate` errors on an `answered_by` id that does not exist, and warns
   (exit 0) about open questions, answered questions with no `expected` answer,
-  Capabilities with no area, Rules that constrain nothing, and Concepts, Capabilities,
-  or Rules that serve no question.
+  Capabilities with no area, Rules that constrain nothing, Concepts, Capabilities,
+  or Rules that serve no question, a term that names two Concepts or names one and is in
+  another's `avoid`, and free text that looks like code (a file name, a path, `::`, a
+  call, a camelCase identifier, a URL). A genuine domain term, such as a product name
+  kept as an approved vocabulary exception, can be listed in `text_lint_allow` in
+  `schema.json` to silence that warning.
 - **Rules are scoped promises.** A Rule is a business promise the system can break, such
   as "the owner never pays for a failed setup"; how and when a charge is settled stays in
-  the code. A physical limit the system cannot break goes in a Concept's definition
-  instead. A Rule says where it holds when that is not everywhere ("on this phone"), and
-  an identity Rule says how the thing is recognised. `rules --id X` lists the Rules on X,
-  on the concepts X changes or reads, and on X's area and its ancestors, each with the
-  path it came through.
+  the code. A Rule names a mistake that would still compile and pass type checks: if no
+  believable change to the system could break it, it is a fact or a physical limit and
+  goes in a Concept's definition instead. A Rule says where it holds when that is not
+  everywhere ("on this phone"), and an identity Rule says how the thing is recognised.
+  Each Rule records its `basis` (`confirmed_in_code`, or `stated_by_owner` for intent
+  the code does not yet show) and the date it was last `reviewed`; agents treat an
+  owner-stated Rule as intent, not proof. `rules --id X` lists the Rules on X, on the
+  concepts X changes or reads, on X's area and its ancestors, and on X's `is_a`
+  ancestors, each with the path it came through.
+- **Rules point at tests.** Refresh, and setup's offer to deepen an area, report a test
+  that would fail if each must-level Rule broke, with `file:line`, or "no test found". A
+  mock-only test does not count. The list is in the report only, never in the map.
 - **Concept modeling.** A real-world thing and the system's record of it are separate
   Concepts when their lifecycles differ. A derived value, such as a balance, says in its
   definition what it is derived from and links with `derived_from`. Kinds with different
@@ -95,6 +114,9 @@ X", "where is X handled", "how does X work".
   endpoints. Each type rejects properties it does not define, and the engine refuses a
   `sources` field. The `empty` template starts with no types. Either way, `schema.json`
   belongs to the repo and can be edited; `validate` re-checks the graph after an edit.
+  Older stores: `upgrade-schema` adds new template fields (`--apply` writes them, with
+  your OK); nothing is removed. It proposes every template type and relation the store
+  lacks, including ones you deleted on purpose; `--exclude` skips those.
 - **Checked writes.** `scripts/ontology.py` rejects a write that names an unknown type or
   relation, misses a required property, breaks an enum, connects the wrong types, exceeds
   a relation's cardinality, closes a cycle in an acyclic relation, links to a missing
@@ -106,9 +128,12 @@ X", "where is X handled", "how does X work".
 - **Corrections.** `rename --id OLD --to NEW` changes an id and repoints all its
   relations. `merge --from DUP --into KEEP` joins two entities of the same type: it
   moves DUP's relations onto KEEP, adds DUP's name to KEEP's aliases where the type has
-  them, and removes DUP, in one atomic write. It refuses when DUP has differing props or
-  conflicting edges and names each conflict; `--force` proceeds and lists what it
-  dropped. Both also work as batch ops. `rename`, `merge`, and `remove` keep each
+  them, and removes DUP, in one atomic write. When only text props differ, KEEP's text
+  wins where both have a value, and the result lists DUP's values under `overridden`.
+  A text prop only DUP has is not carried over: `merge` refuses on it, on other
+  differing props, and on conflicting edges, and names each conflict. `--force`
+  proceeds, drops DUP's conflicting edges (such as a second parent on a relation that
+  allows one), and lists them under `conflicting_edges`. Both also work as batch ops. `rename`, `merge`, and `remove` keep each
   question's `answered_by` in step; a question that loses its last id goes back to
   open. The wizard uses `merge` for duplicates found across parallel surveys.
 - **No drift detection.** Because the map has no links to code, the engine cannot tell

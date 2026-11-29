@@ -4,7 +4,7 @@ Build this repo's ontology in one guided pass. `ontology.py` means
 `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/ontology.py` throughout.
 
 Stop after any step where the user wants to discuss. Nothing is written to the graph
-before step 6's approval.
+before step 7's approval.
 
 ## 1. Preflight
 
@@ -13,13 +13,22 @@ before step 6's approval.
 2. Run `ontology.py status`.
    - `exists: false` → go to step 2.
    - `exists: true` → ask with `AskUserQuestion`:
-     - **Add to it (Recommended)**: run `summary`, then skip to step 4. Keep the
+     - **Add to it (Recommended)**: run `upgrade-schema`. It lists every template type,
+       property and relation the store lacks, including ones the user deleted on
+       purpose, and writes nothing. If it lists additions, show them and ask which to
+       skip. On the user's OK, run `upgrade-schema --apply --exclude <a,b>`, naming the
+       types and relations to skip; it only adds to `schema.json`. Then run `summary` and
+       skip to step 4. Keep the
        existing questions (`questions list`) unless the user changes them, and survey
        only behavior the map does not yet describe.
      - **Change sharing**: rewrite `.ontology/.gitignore` (see step 3 for both contents),
        report, and stop.
-     - **Start over**: rename `graph.jsonl` to `graph.jsonl.bak`, run `init --force`
-       with the step 2 answers, then continue. Say where the backup is.
+     - **Start over**: ask the step 2 questions first. `init --force` replaces
+       `schema.json`, including its competency questions, so run `questions list` and
+       keep the output, and copy `schema.json` to `schema.json.bak`. Rename
+       `graph.jsonl` to `graph.jsonl.bak`, run `init --force` with the step 2 answers,
+       then continue from step 4. Re-add any questions the user wants to keep with
+       `questions add`. Say where both backups are.
      - **Cancel**.
 
 ## 2. Ask
@@ -49,7 +58,7 @@ The engine writes `.ontology/.gitignore`:
 - Local: `*` (the whole directory is ignored, including the `.gitignore` itself)
 - Shared: only `.lock` and `*.bak`
 
-With seed depth **None**, go to step 8.
+With seed depth **None**, go to step 9.
 
 ## 4. Competency questions
 
@@ -71,11 +80,40 @@ the user's changes and ask again. Then record each question in the final list wi
 empty for now. Never edit `competency_questions` in `schema.json` by hand.
 
 Run `ontology.py validate`. It warns that each question has no answers yet; that is
-expected until step 7.
+expected until step 8.
 
 These questions set the scope of the survey. Record only what helps answer them.
 
-## 5. Survey (read-only)
+## 5. Vocabulary
+
+Agree the core names before anyone surveys. Parallel surveys that named things on their
+own produced duplicates that had to be merged afterwards, so every survey starts from
+one shared list.
+
+Draft the core Concepts from the same skim, about 5–15 of them, each with:
+
+- `name`: the word the domain uses, as users and the owner say it
+- `aliases`: other names for the same thing that are fine to use
+- `avoid`: banned synonyms, words that mean this Concept but should not be used. For
+  example, a Concept named Customer avoids "client"
+- `distinct_from`: words that sound related but mean something else, each as
+  `"word: how it differs"`. For example, Customer has
+  `"Account: the login a customer signs in with, not the customer"`
+
+Put a word in `avoid` only when it means the same thing, and in `distinct_from` only when
+it means something different. One word never names two Concepts. A vendor or protocol
+term the repo's own glossary uses is a vocabulary exception; keep it only as the step 6
+guidance below allows, and note it for the report.
+
+When adding to an existing store, start from the Concepts already in it (`find --type
+Concept`) and draft only the new ones.
+
+Show the list with `AskUserQuestion`, in the same call as the competency questions or
+right after them: **Accept (Recommended)** or **Edit**. On Edit, take the user's changes
+and ask again. Nothing is written yet; the agreed list goes into the seed batch in
+step 7.
+
+## 6. Survey (read-only)
 
 Read the code to learn how the application behaves, then describe that behavior in the
 domain's own words. Base every candidate on code you actually read.
@@ -105,9 +143,11 @@ is settled, or how a ledger records it. Those are implementation, even when they
 like behavior.
 
 **A Rule is a promise the system can break.** If the code broke it, that would be a bug.
-A physical or outside constraint the system cannot break, such as "the device only
-joins 2.4 GHz networks", is not a Rule. Put it in the definition of the Concept it
-limits.
+A Rule names a mistake that would still compile and pass type checks. If you cannot
+describe a believable change to the system that breaks it, it is not a Rule: a fact
+about a thing goes in its Concept's definition. A physical or outside constraint the
+system cannot break, such as "the device only joins 2.4 GHz networks", also goes in the
+definition of the Concept it limits.
 
 **Scope every promise.** A Rule that does not hold everywhere says where it holds, for
 example "on this phone" or "for the same account". Claiming more than the code delivers
@@ -117,6 +157,11 @@ checked only the list stored on one phone; the true Rule says "on this phone".
 **Identity rules keep the "how".** A Rule about identity says how the thing is
 recognised, in domain terms: "a device is recognised by its hardware identity, even when
 its name changes". A Rule that says only "a device is recognised" answers nothing.
+
+**Use the agreed vocabulary.** Name every Concept, and every mention of one in a summary
+or statement, with the names agreed in step 5. Never use a word from a Concept's `avoid`.
+If you need a Concept the list lacks, propose it with its `aliases`, `avoid` and
+`distinct_from`, and list it as new for the review.
 
 **Stay inside the skeleton.** Aim for about 20–40 entries in total. Each one should help
 answer a competency question. If a candidate answers none, leave it out.
@@ -130,8 +175,8 @@ answer a competency question. If a candidate answers none, leave it out.
 | Rule | Business promises and policies that must always or never hold (see above) | Validations, guards, permission checks, constraints, tests named for a rule |
 
 Processes, events, and decisions are not part of the skeleton. If a question seems to
-need a step flow, rewrite the question or mark it out of scope in step 7; do not add
-processes to answer it. The report in step 9 offers to add them one area at a time.
+need a step flow, rewrite the question or mark it out of scope in step 8; do not add
+processes to answer it. The report in step 10 offers to add them one area at a time.
 
 Give every Area a `reviewed` date of today (`"reviewed": "YYYY-MM-DD"`), since setup is
 its first review.
@@ -181,11 +226,16 @@ its first review.
 - If the repo's own glossary uses a vendor or protocol term and the user decides to keep
   it, treat that as a deliberate exception: keep a vendor term only where users say it,
   and keep a protocol term only as an alias on a Concept. Note every exception for the
-  report in step 9.
+  report in step 10.
+- Write names, summaries and definitions in domain words. `validate` warns when free
+  text looks like code: a file name with a code extension, a path, `::`, a call such as
+  `foo()`, a camelCase identifier, or a URL. Reword it. When the flagged
+  word is a vocabulary exception, such as a product name users say, propose adding it
+  to `text_lint_allow` in `schema.json` instead, and note it for the report.
 
 For a repo with more than three areas, give each area to its own read-only `Explore`
-subagent in parallel. Hand each one this section, the competency questions, its share of
-the entry budget, the schema (run `ontology.py types`), and the batch format from
+subagent in parallel. Hand each one this section, the competency questions, the agreed
+vocabulary from step 5, its share of the entry budget, the schema (run `ontology.py types`), and the batch format from
 `SKILL.md`. Ask each for candidate ops as JSONL, the code evidence for each candidate
 (for the review only), and a list of anything it was unsure of. Without subagents,
 survey the areas one at a time.
@@ -196,7 +246,7 @@ without the type's prefix. A name with no ASCII letters or
 digits needs an explicit `"id"`. Relate what you found with the relations
 `ontology.py types` lists.
 
-## 6. Review gate
+## 7. Review gate
 
 1. If subagents surveyed separate areas, combine their batches and look for the same
    behavior recorded twice under different names. Cross-area behavior (a Rule that both
@@ -208,25 +258,43 @@ digits needs an explicit `"id"`. Relate what you found with the relations
 2. Check every Rule yourself. Open the evidence for each one and confirm in the code
    that the promise holds as stated, and everywhere it claims to hold. A subagent's
    evidence alone is not enough. Narrow a Rule's scope to what the code supports,
-   reword it, or move it to the uncertain list. Move a constraint the system cannot
-   break into its Concept's definition. When you shorten a Rule, keep its scope and,
-   for an identity Rule, how the thing is recognised.
-3. Write the candidate batch to `.ontology/seed.jsonl`.
+   reword it, or move it to the uncertain list. Then name a believable change to the
+   system that would break it and still compile; if you cannot, the Rule is a fact or
+   a constraint of the world, so move it into its Concept's definition. When you
+   shorten a Rule, keep its scope and, for an identity Rule, how the thing is
+   recognised.
+
+   Record each Rule's provenance. Set `basis` to `confirmed_in_code` on each Rule you
+   checked in the code, and to `stated_by_owner` on intent the user states that the
+   code does not (yet) show. Set `reviewed` to today on both.
+3. Write the candidate batch to `.ontology/seed.jsonl`, including the Concepts agreed
+   in step 5 with their `aliases`, `avoid` and `distinct_from`.
 4. Run `ontology.py apply --file .ontology/seed.jsonl --dry-run`. Fix mechanical
    failures yourself: a wrong id in a link, a missing required property you can read
    from the code, a relation pointed the wrong way, a link prop the relation does not
    take, an implementation detail that has to come out. If a fix needs a guess about the
    code, take the candidate out and list it as uncertain.
 
-   `merge` refuses when the duplicate has props that differ from the kept entry, or
-   edges that conflict with it, and names each conflict. Resolve each one on purpose:
-   put the value you want on the kept entry with an `update` before the merge, or drop
-   the merge. Add `"force": true` only when the review lists the props and edges it
-   drops.
+   When a text prop has a value on both entries and the values differ, `merge` keeps
+   the kept entry's text and lists the duplicate's under `overridden`. Read them: if the
+   duplicate's text is the better one, put it on the kept entry with an `update` before
+   the merge. A text prop only the duplicate has is not carried over. `merge` refuses
+   on that, on other differing props, and on conflicting edges, such as a second
+   `part_of` on a relation that allows one, and names each conflict. Resolve each one
+   on purpose: copy what you want onto the kept entry with an `update` first, or drop
+   the merge. `"force": true` drops whatever still conflicts, including the
+   duplicate's conflicting edges, and lists it under `conflicting_edges`; add it only
+   when the review lists what it drops.
+
+   Read the dry run's `warnings` too: it reports them for the graph as it would be after
+   the batch. Reword any text flagged as code-like, and fix any term reported as naming
+   two Concepts or as one Concept's name and another's `avoid`. Edit `seed.jsonl` and
+   dry-run again until the warnings left are ones you mean to keep.
 5. Show the user a compact table per type: id, label, and where in the code you saw it.
    That evidence column is for this review only and is never written to the graph.
-   After the tables, list the merges (with anything a forced merge drops), then the
-   uncertain candidates, each with its reason.
+   Show each Rule's `basis`. After the tables, list the merges (with any text
+   `overridden` and anything a forced merge drops), then the uncertain candidates, each
+   with its reason.
 6. Ask with `AskUserQuestion`:
    - **Apply all (Recommended)**
    - **Let me remove some first**: wait for their list, edit `seed.jsonl`, dry-run
@@ -235,7 +303,7 @@ digits needs an explicit `"id"`. Relate what you found with the relations
 7. On approval, run `ontology.py apply --file .ontology/seed.jsonl`, then delete
    `seed.jsonl`.
 
-## 7. Answer the questions
+## 8. Answer the questions
 
 Check that the map answers what it was built for.
 
@@ -243,7 +311,7 @@ Check that the map answers what it was built for.
    recipes in `SKILL.md`. Run `questions list` for the question numbers.
 2. Try to answer each question from the map alone, without the code. If the map's answer
    is wrong or incomplete, fix the entries. New or changed entries go through a dry-run
-   and the user's OK, as in step 6.
+   and the user's OK, as in step 7.
 3. When the map answers a question, write that answer as `expected`: one to three
    sentences, in the domain's words, that the map should give every time. Record it with
    `ontology.py questions update --n <N> --answered-by <id,id> --expected "<answer>"
@@ -255,10 +323,11 @@ Check that the map answers what it was built for.
 5. Run `ontology.py validate`. Fix any error (an `answered_by` id that does not exist).
    Give an `expected` answer to each answered question that lacks one. Keep the other
    warnings for the report: open questions, Capabilities with no `part_of`,
-   Rules that constrain nothing, and entries that serve no question. Remove an entry
-   that serves no question only with the user's OK.
+   Rules that constrain nothing, entries that serve no question, terms that name two
+   Concepts or name one and are in another's `avoid`, and free text that looks like
+   code. Remove an entry that serves no question only with the user's OK.
 
-## 8. Point agents at it
+## 9. Point agents at it
 
 Coding agents load the skill when its description matches. A short pointer in the
 agent memory file makes that dependable. Ask with `AskUserQuestion`:
@@ -280,7 +349,7 @@ skill's `summary` and `find`) to orient, and record behavior you confirm in code
 map holds behavior only; never add code details to it.
 ```
 
-## 9. Report
+## 10. Report
 
 Run `ontology.py summary` and `ontology.py validate`. Tell the user:
 
@@ -288,13 +357,15 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
 - where the store is, and whether it is local or shared
 - each competency question as `summary` marks it: answered, open, or out of scope, with
   the expected answer for each answered one
-- the `validate` warnings left after step 7, and what you did about each
-- the Rules you confirmed in the code yourself
+- the `validate` warnings left after step 8, and what you did about each
+- the Rules you confirmed in the code yourself (`basis: confirmed_in_code`), and the
+  Rules that record the owner's stated intent (`basis: stated_by_owner`)
 - the merges made (with anything a forced merge dropped) and the uncertain candidates
-  left out in step 6
+  left out in step 7
 - every deliberate exception to the vocabulary rule, one per line: the term, where it
   is kept (a Concept's name, an alias, a definition), and why (users say it, or it is
-  kept only as an alias). Ask the user to confirm each one
+  kept only as an alias). List each `text_lint_allow` entry here as well. Ask the user
+  to confirm each one
 - that `/ontology refresh` reviews the map against the code after behavior changes
 
 **Overlap with existing docs.** List where the map repeats the repo's existing glossary,
@@ -305,7 +376,11 @@ documents because of it.
 
 **Deepen one area.** Offer to add decisions for one area the user names, and processes
 or events only where a competency question needs them and the code alone does not make
-the behavior clear. On a yes, survey that area only with step 5's rules, then run step 6's
-review gate on the new batch. Repeat for another area only when asked.
+the behavior clear. On a yes, survey that area only with step 6's rules, then run step 7's
+review gate on the new batch. Then, for each must-level Rule in that area, name a test
+that would fail if the Rule broke, with `file:line`, or say "no test found". A test that
+only exercises a mock, or that would still pass with the Rule broken, does not count.
+This list goes in your report only, never in the map. Repeat for another area only when
+asked.
 
 Then stop.

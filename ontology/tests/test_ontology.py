@@ -564,14 +564,39 @@ class MergeConflictTests(RepoFixture, unittest.TestCase):
         self.repo.ok("add", "--type", "Concept", "--props",
                      json.dumps({"name": "Purchase", "definition": "A customer request to buy", **props}))
 
-    def test_differing_prop_refused(self):
-        self.add_purchase(definition="Same as order")
+    def test_differing_non_string_prop_refused(self):
+        self.add_purchase(states=["open"])
+        self.repo.ok("update", "--id", "term:order", "--set", '{"states":["open","paid"]}')
         log = log_path(self.repo).read_text()
         err = self.repo.fails("merge", "--from", "term:purchase", "--into", "term:order")
         self.assertIn("refused", err)
-        self.assertIn("property 'definition'", err)
+        self.assertIn("property 'states'", err)
         self.assertIn("pass force", err)
         self.assertEqual(log_path(self.repo).read_text(), log)
+
+    def test_differing_wording_merges_without_force(self):
+        self.add_purchase(definition="Same as order")
+        r = self.repo.ok("merge", "--from", "term:purchase", "--into", "term:order")["results"][0]
+        self.assertFalse(r["forced"])
+        self.assertEqual(r["overridden"], [{"prop": "definition", "dup_value": "Same as order"}])
+        self.assertEqual(r["dropped_props"], {})
+        self.assertEqual(self.repo.ok("get", "--id", "term:order")["props"]["definition"],
+                         "A customer request to buy")
+        self.repo.fails("get", "--id", "term:purchase")
+
+    def test_wording_override_in_batch_but_non_string_still_blocks(self):
+        self.add_purchase(definition="Other wording")
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"A","statement":"One","severity":"must"}')
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"B","statement":"Two","severity":"should"}')
+        r = self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "merge", "from": "term:purchase", "into": "term:order"},
+            {"op": "merge", "from": "rule:b", "into": "rule:a"}))["results"]
+        self.assertEqual(r[0]["overridden"], [{"prop": "definition", "dup_value": "Other wording"}])
+        self.assertEqual(sorted(o["prop"] for o in r[1]["overridden"]), ["severity", "statement"])
+        # A string KEEP lacks still blocks: it would be lost, not reworded.
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"C","statement":"Three","rationale":"Why"}')
+        self.assertIn("property 'rationale'", self.repo.fails(
+            "apply", "--file", "-", stdin=batch({"op": "merge", "from": "rule:c", "into": "rule:a"})))
 
     def test_prop_keep_lacks_refused(self):
         self.add_purchase(states=["open"])
@@ -588,12 +613,13 @@ class MergeConflictTests(RepoFixture, unittest.TestCase):
         self.assertIn("relation cap:place-order -changes-> term:order", err)
 
     def test_force_drops_and_reports(self):
-        self.add_purchase(definition="Same as order")
+        self.add_purchase(definition="Same as order", states=["paid"])
         self.repo.ok("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:purchase",
                      "--props", '{"to_state":"paid"}')
         r = self.repo.ok("merge", "--from", "term:purchase", "--into", "term:order", "--force")["results"][0]
         self.assertTrue(r["forced"])
-        self.assertEqual(r["dropped_props"], {"definition": "Same as order"})
+        self.assertEqual(r["dropped_props"], {"states": ["paid"]})
+        self.assertEqual(r["overridden"], [{"prop": "definition", "dup_value": "Same as order"}])
         self.assertEqual(r["conflicting_edges"], [{"from": "cap:place-order", "rel": "changes", "to": "term:order",
                                                    "dropped_props": {"to_state": "paid"}, "kept_props": {}}])
         order = self.repo.ok("get", "--id", "term:order")
@@ -602,13 +628,14 @@ class MergeConflictTests(RepoFixture, unittest.TestCase):
         self.repo.fails("get", "--id", "term:purchase")
 
     def test_force_in_batch_and_clean_merge_reports_empty(self):
-        self.add_purchase(definition="Other")
+        self.add_purchase(aliases=["Sale"], avoid=["Deal"])
         r = self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "merge", "from": "term:purchase", "into": "term:order", "force": True}))["results"][0]
-        self.assertEqual(r["dropped_props"], {"definition": "Other"})
+        self.assertEqual(r["dropped_props"], {"avoid": ["Deal"]})
         self.add_purchase()
         r = self.repo.ok("merge", "--from", "term:purchase", "--into", "term:order")["results"][0]
-        self.assertEqual((r["forced"], r["dropped_props"], r["conflicting_edges"]), (False, {}, []))
+        self.assertEqual((r["forced"], r["dropped_props"], r["conflicting_edges"], r["overridden"]),
+                         (False, {}, [], []))
 
 
 class RelationIdentityTests(RepoFixture, unittest.TestCase):
@@ -1012,15 +1039,28 @@ class CrashAtomicityTests(RepoFixture, unittest.TestCase):
         self.assertEqual(self.repo.run("validate").stderr, "")
         self.assertEqual([e["id"] for e in self.repo.ok("find", "--type", "Event")], ["evt:paid"])
 
-    def test_batch_failing_part_way_through_replay_keeps_none(self):
+    def bad_batch(self):
         good = {"op": "add", "ts": "2026-01-01T00:00:00+00:00",
                 "entity": {"id": "evt:x", "type": "Event", "props": {"name": "X"}}}
+        return json.dumps({"op": "batch", "ts": "t", "records": [good, {"op": "add"}]})
+
+    def test_torn_batch_failing_part_way_through_replay_keeps_none(self):
         with open(log_path(self.repo), "a") as f:
-            f.write(json.dumps({"op": "batch", "ts": "t", "records": [good, {"op": "add"}]}) + "\n")
+            f.write(self.bad_batch())  # no trailing newline: the write was cut short
         r = self.repo.run("status")
         self.assertIn("ignoring unreadable final record", r.stderr)
         self.assertEqual(json.loads(r.stdout)["entities"], 3)
         self.repo.fails("get", "--id", "evt:x")
+
+    def test_complete_final_line_that_fails_replay_is_an_error(self):
+        with open(log_path(self.repo), "a") as f:
+            f.write(self.bad_batch() + "\n")
+        log = log_path(self.repo).read_text()
+        err = self.repo.fails("status", code=2)
+        self.assertIn("unreadable record", err)
+        self.assertIn("fix or remove that line", err)
+        self.repo.fails("add", "--type", "Event", "--props", '{"name":"Paid"}', code=2)
+        self.assertEqual(log_path(self.repo).read_text(), log)
 
     def test_old_per_record_lines_replay_alongside_batches(self):
         records = records_in_log(self.repo)
@@ -1241,13 +1281,20 @@ class RulesTests(RepoFixture, unittest.TestCase):
             {"op": "link", "from": "rule:store-legal", "rel": "constrains", "to": "area:store"}))
 
     def test_direct_concepts_and_areas(self):
+        self.repo.ok("update", "--id", "rule:pay-once", "--set",
+                     '{"basis":"confirmed_in_code","reviewed":"2026-11-29"}')
+        n = {"basis": None, "reviewed": None}
         self.assertEqual(self.repo.ok("rules", "--id", "cap:place-order"), [
-            {"id": "rule:pay-once", "statement": "An order is paid once", "severity": "must", "via": "direct"},
-            {"id": "rule:orders-have-an-owner", "statement": "Orders have an owner", "severity": None,
+            {"id": "rule:pay-once", "statement": "An order is paid once", "severity": "must",
+             "basis": "confirmed_in_code", "reviewed": "2026-11-29", "via": "direct"},
+            {"id": "rule:orders-have-an-owner", "statement": "Orders have an owner", "severity": None, **n,
              "via": "term:order"},
-            {"id": "rule:prices-shown", "statement": "Prices are shown", "severity": "should", "via": "term:price"},
-            {"id": "rule:checkout-open", "statement": "Checkout is open", "severity": None, "via": "area:checkout"},
-            {"id": "rule:store-legal", "statement": "The store obeys law", "severity": None, "via": "area:store"}])
+            {"id": "rule:prices-shown", "statement": "Prices are shown", "severity": "should", **n,
+             "via": "term:price"},
+            {"id": "rule:checkout-open", "statement": "Checkout is open", "severity": None, **n,
+             "via": "area:checkout"},
+            {"id": "rule:store-legal", "statement": "The store obeys law", "severity": None, **n,
+             "via": "area:store"}])
 
     def test_area_sees_its_ancestors_and_missing_id(self):
         self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "area:checkout")],
@@ -1281,6 +1328,389 @@ class SchemaShapeTests(RepoFixture, unittest.TestCase):
         self.assertIn("schema: Area.summary must be an object, got string", errs)
         self.assertIn("schema: type 'Event' must be an object, got string", errs)
         self.assertIn("schema: Actor properties must be an object, got array", errs)
+
+
+def validate_out(repo):
+    r = repo.run("validate")
+    return r.returncode, json.loads(r.stdout)
+
+
+class VocabularyTests(RepoFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        seed(self.repo)
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Concept", "props": {"name": "Reservation", "definition": "Credit set aside",
+                                                        "aliases": ["Hold"], "avoid": ["Charge"],
+                                                        "distinct_from": ["charge: a reservation is not a payment"]}},
+            {"op": "add", "type": "Concept", "props": {"name": "Payment", "definition": "Money taken",
+                                                        "aliases": ["Charge"]}}))
+
+    def vocab(self):
+        code, out = validate_out(self.repo)
+        self.assertEqual(code, 0)
+        return [w for w in out["warnings"] if w.startswith("vocabulary:")]
+
+    def test_template_describes_avoid_and_distinct_from(self):
+        schema = json.loads((SCRIPT.parent.parent / "templates/schema.application.json").read_text())
+        props = schema["types"]["Concept"]["properties"]
+        self.assertIn("banned synonyms", props["avoid"]["description"])
+        self.assertEqual(props["distinct_from"]["type"], "array")
+        self.assertIn("charge: a reservation is not a payment", props["distinct_from"]["description"])
+
+    def test_avoided_term_used_by_another_concept_warns(self):
+        self.assertEqual(self.vocab(), [
+            "vocabulary: 'charge' is a name or alias of term:payment but is in term:reservation's avoid list "
+            "(if it means something else there, move it to distinct_from)"])
+
+    def test_shared_name_or_alias_warns_case_insensitive_trimmed(self):
+        self.repo.ok("update", "--id", "term:payment", "--set", '{"aliases":["  hold "]}')
+        self.assertEqual(self.vocab(), [
+            "vocabulary: 'hold' is the name or an alias of term:payment, term:reservation; "
+            "one term should mean one thing (merge them, or rename one)"])
+        self.repo.ok("update", "--id", "term:payment", "--set", '{"aliases":["ORDER"]}')
+        self.assertTrue(any("'order' is the name or an alias of term:order, term:payment" in w for w in self.vocab()))
+
+    def test_clean_and_own_avoid_quiet(self):
+        self.repo.ok("update", "--id", "term:payment", "--set", '{"aliases":["Settlement"]}')
+        self.repo.ok("update", "--id", "term:reservation", "--set", '{"avoid":["Hold", "Charge"]}')
+        self.assertEqual(self.vocab(), [])
+
+    def test_only_types_that_declare_the_properties(self):
+        # A Capability shares the name "Order" but declares neither aliases nor avoid.
+        self.repo.ok("add", "--type", "Capability", "--props", '{"name":"Order","summary":"x"}')
+        self.repo.ok("update", "--id", "term:payment", "--set", '{"aliases":["Settlement"]}')
+        self.assertEqual(self.vocab(), [])
+
+    def test_find_text_reports_matched_property(self):
+        hits = {h["id"]: h for h in self.repo.ok("find", "--text", "charge")}
+        self.assertEqual(hits["term:payment"]["matched"], "aliases")
+        self.assertEqual(hits["term:reservation"]["matched"], "avoid")
+        self.assertEqual(self.repo.ok("find", "--text", "payment")[0],
+                         {"id": "term:payment", "type": "Concept", "label": "Payment", "matched": "id"})
+        self.assertEqual(self.repo.ok("find", "--text", "set aside")[0]["matched"], "definition")
+        self.assertNotIn("matched", self.repo.ok("find", "--type", "Concept")[0])
+
+
+class TextLintTests(RepoFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        seed(self.repo)
+
+    def lint(self):
+        code, out = validate_out(self.repo)
+        self.assertEqual(code, 0)
+        self.assertTrue(out["valid"])
+        return [w for w in out["warnings"] if "looks like code" in w]
+
+    def set_definition(self, text):
+        self.repo.ok("update", "--id", "term:order", "--set", json.dumps({"definition": text}))
+
+    def test_hits(self):
+        cases = {
+            "Stored in Info.plist": ("file", "Info.plist"),
+            "See README.md.": ("file", "README.md"),
+            "Lives under src/orderStore/main": ("path", "src/orderStore/main"),
+            "Installed in /usr/local/bin": ("path", "/usr/local/bin"),
+            "Run ./scripts/build first": ("path", "./scripts/build"),
+            "Read from app_config/main": ("path", "app_config/main"),
+            "Built by src/order.ts": ("path", "src/order.ts"),
+            "Uses Order::create": ("scope", "Order::create"),
+            "Calls submit() first": ("call", "submit()"),
+            "Keyed by deviceName": ("camel", "deviceName"),
+            "Uses app-config.json": ("file", "app-config.json"),
+            "Documented at https://example.com/orders": ("url", "https://example.com/orders"),
+        }
+        for text, (kind, snippet) in cases.items():
+            with self.subTest(text=text):
+                self.set_definition(text)
+                self.assertEqual(self.lint(), [
+                    f"term:order: 'definition' looks like code ({kind}: {snippet!r}); the map records behavior "
+                    "in domain words (if it is a domain word, add it to text_lint_allow)"])
+
+    def test_non_hits(self):
+        self.set_definition("Joins 2.4 GHz Wi-Fi and/or Apple Home on an iPhone over UPnP using the SSID; "
+                            "PayPal, YouTube, macOS, TCP/IP, e.g. on 1/2/2026; 2.4/5 GHz radios; a SmartPlug; "
+                            "on/off/unknown, read/write/delete, iOS/iPadOS/macOS, Settings/General/About, "
+                            "Wi-Fi/Bluetooth/Zigbee, v1.2/v1.3, Node.js, Next.js, MacBookPro, OrderLineItem, no.go")
+        self.assertEqual(self.lint(), [])
+
+    def test_arrays_and_link_props(self):
+        self.repo.ok("update", "--id", "term:order", "--set", '{"aliases":["Sale","orderRecord"]}')
+        self.repo.ok("add", "--type", "Concept", "--props", '{"name":"Cart","definition":"Things to buy"}')
+        self.repo.ok("link", "--from", "term:cart", "--rel", "relates_to", "--to", "term:order",
+                     "--props", '{"note":"see cart.swift"}')
+        w = "\n".join(self.lint())
+        self.assertIn("term:order: 'aliases' looks like code (camel: 'orderRecord')", w)
+        self.assertIn("term:cart -relates_to-> term:order: 'note' looks like code (file: 'cart.swift')", w)
+
+    def test_allowlist(self):
+        self.set_definition("Kept by deviceName and Info.plist")
+        edit_schema(self.repo, lambda s: s.__setitem__("text_lint_allow", ["DEVICENAME"]))
+        self.assertEqual([w.split("(")[1].split(")")[0] for w in self.lint()], ["file: 'Info.plist'"])
+        edit_schema(self.repo, lambda s: s.__setitem__("text_lint_allow", "nope"))
+        code, out = validate_out(self.repo)
+        self.assertEqual(code, 1)
+        self.assertIn("schema: 'text_lint_allow' must be an array of strings", out["errors"])
+
+
+    def test_long_inputs_run_in_linear_time(self):
+        import time
+        engine = load_engine()
+        start = time.monotonic()
+        for text in ("a" * 40000, "a::" * 13333, "a/" * 20000, "a." * 20000, "aB" * 20000, "a_" * 20000,
+                     "/a" * 20000, "x(" * 20000):
+            engine.code_snippets(text)
+        self.assertLess(time.monotonic() - start, 1.0)
+
+
+class WriteWarningTests(RepoFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        seed(self.repo)
+        self.op = {"op": "add", "type": "Concept", "props": {"name": "fetchDevices",
+                                                              "definition": "see src/app/main.swift",
+                                                              "aliases": ["Order"]}}
+
+    def test_dry_run_and_real_apply_report_warnings(self):
+        for args in (("apply", "--dry-run", "--file", "-"), ("apply", "--file", "-")):
+            w = "\n".join(self.repo.ok(*args, stdin=batch(self.op))["warnings"])
+            self.assertIn("'name' looks like code (camel: 'fetchDevices')", w)
+            self.assertIn("'definition' looks like code (path: 'src/app/main.swift')", w)
+            self.assertIn("vocabulary: 'order' is the name or an alias of term:fetchdevices, term:order", w)
+            if args[1] == "--dry-run":
+                self.assertEqual(self.repo.ok("status")["entities"], 3)
+
+    def test_single_commands_carry_only_new_warnings(self):
+        out = self.repo.ok("add", "--type", "Rule", "--props", '{"name":"Loose","statement":"x"}')
+        self.assertEqual(out["warnings"], ["rule:loose: Rule constrains nothing"])
+        out = self.repo.ok("update", "--id", "term:order", "--set", '{"definition":"Kept by orderStore"}')
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("camel: 'orderStore'", out["warnings"][0])
+        # Fixing a warning reports nothing new; the full set stays with validate.
+        out = self.repo.ok("link", "--from", "rule:loose", "--rel", "constrains", "--to", "term:order")
+        self.assertEqual(out["warnings"], [])
+        out = self.repo.ok("add", "--type", "Event", "--props", '{"name":"Paid"}')
+        self.assertEqual(out["warnings"], [])
+        self.assertTrue(any("camel: 'orderStore'" in w for w in self.repo.ok("validate")["warnings"]))
+
+    def test_existing_warnings_not_repeated_in_batch(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(self.op))
+        # term:fetchdevices' three warnings already hold, so a clean batch reports none.
+        out = self.repo.ok("apply", "--dry-run", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Concept", "props": {"name": "Sale", "definition": "A completed purchase"}}))
+        self.assertEqual(out["warnings"], [])
+        self.assertEqual(len([w for w in self.repo.ok("validate")["warnings"] if "fetchdevices" in w]), 3)
+        out = self.repo.ok("apply", "--dry-run", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Concept", "props": {"name": "Refund", "definition": "See refund.swift"}}))
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("term:refund: 'definition' looks like code (file: 'refund.swift')", out["warnings"][0])
+
+
+class ReviewFixTests(RepoFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        seed(self.repo)
+
+    def test_force_merge_past_second_parent(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Area", "props": {"name": "Payments", "responsibility": "Take money"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Buy", "summary": "A customer buys what is in their cart"}},
+            {"op": "link", "from": "cap:buy", "rel": "part_of", "to": "area:payments"}))
+        err = self.repo.fails("merge", "--from", "cap:buy", "--into", "cap:place-order")
+        self.assertIn("relation cap:place-order -part_of-> area:payments: cap:place-order already has "
+                      "cap:place-order -part_of-> area:checkout; many_to_one allows one", err)
+        r = self.repo.ok("merge", "--from", "cap:buy", "--into", "cap:place-order", "--force")["results"][0]
+        self.assertEqual(r["conflicting_edges"], [{
+            "from": "cap:place-order", "rel": "part_of", "to": "area:payments", "dropped_props": {},
+            "kept_props": {}, "kept": "cap:place-order -part_of-> area:checkout"}])
+        self.assertEqual([e["to"] for e in self.repo.ok("get", "--id", "cap:place-order")["out"]
+                          if e["rel"] == "part_of"], ["area:checkout"])
+        self.assertTrue(self.repo.ok("validate")["valid"])
+
+    def test_null_link_props_replay_as_empty(self):
+        with open(log_path(self.repo), "a") as f:
+            f.write(json.dumps({"op": "link", "from": "cap:place-order", "rel": "part_of", "to": "area:checkout",
+                                "props": None, "ts": "2026-01-01T00:00:00+00:00"}) + "\n")
+        edges = self.repo.ok("neighbors", "--id", "area:checkout")["edges"]
+        self.assertEqual(edges[0]["props"], {})
+        self.assertTrue(self.repo.ok("validate")["valid"])
+
+    def test_status_counts_log_records(self):
+        self.assertEqual(self.repo.ok("status")["log_records"], 5)
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            *({"op": "add", "type": "Event", "props": {"name": f"E{i}"}} for i in range(3))))
+        status = self.repo.ok("status")
+        self.assertEqual(status["log_records"], 8)
+        self.assertEqual(len(log_path(self.repo).read_text().splitlines()), 6)
+
+    def test_upgrade_schema_exclude(self):
+        def drop(s):
+            del s["types"]["Decision"]
+            for r in ("governs", "supersedes"):
+                del s["relations"][r]
+            del s["types"]["Rule"]["properties"]["basis"]
+        edit_schema(self.repo, drop)
+        out = self.repo.ok("upgrade-schema", "--exclude", "Decision, governs,supersedes", "--apply")
+        self.assertEqual((out["added"]["types"], out["added"]["relations"], out["added"]["properties"]),
+                         ([], [], {"Rule": ["basis"]}))
+        self.assertTrue(out["valid"])
+        self.assertNotIn("Decision", json.loads((self.repo.root / ".ontology/schema.json").read_text())["types"])
+        self.assertIn("--exclude", self.repo.ok("upgrade-schema", "--help"))
+
+    def test_shared_gitignore_and_non_dict_aliases(self):
+        repo = Repo()
+        try:
+            repo.ok("init", "--shared")
+            self.assertIn("*.tmp", (repo.root / ".ontology/.gitignore").read_text().splitlines())
+        finally:
+            repo.cleanup()
+        self.repo.ok("add", "--type", "Concept", "--props", '{"name":"Purchase","definition":"d"}')
+        edit_schema(self.repo, lambda s: s["types"]["Concept"]["properties"].__setitem__("aliases", "array"))
+        r = self.repo.ok("merge", "--from", "term:purchase", "--into", "term:order")["results"][0]
+        self.assertEqual(r["aliases_added"], [])
+
+    def test_utf8_round_trip(self):
+        # Non-ASCII text goes through files, not argv, so this also holds under a C locale.
+        ops = self.repo.root / "ops.jsonl"
+        ops.write_text(json.dumps({"op": "add", "type": "Concept", "id": "term:chumon",
+                                   "props": {"name": "注文", "definition": "注文です"}}, ensure_ascii=False) + "\n",
+                       encoding="utf-8")
+        self.repo.ok("apply", "--file", str(ops))
+        path = self.repo.root / ".ontology/schema.json"
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        schema["competency_questions"] = [{"question": "注文とは?"}]
+        path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+        self.repo.ok("questions", "update", "--n", "1", "--answered-by", "term:chumon", "--expected", "An order")
+        self.assertEqual(self.repo.ok("get", "--id", "term:chumon")["props"]["name"], "注文")
+        self.assertIn("注文とは?", path.read_bytes().decode("utf-8"))
+        self.assertEqual(self.repo.ok("questions", "list")[0]["question"], "注文とは?")
+
+
+class RuleProvenanceTests(RepoFixture, unittest.TestCase):
+    def test_basis_and_reviewed(self):
+        seed(self.repo)
+        rule = self.repo.ok("add", "--type", "Rule", "--props", json.dumps(
+            {"name": "Pay once", "statement": "An order is paid once", "basis": "confirmed_in_code",
+             "reviewed": "2026-11-29"}))
+        self.assertEqual(rule["results"], [{"added": "rule:pay-once"}])
+        self.repo.ok("update", "--id", "rule:pay-once", "--set", '{"basis":"stated_by_owner"}')
+        self.assertIn("'basis' must be one of", self.repo.fails(
+            "update", "--id", "rule:pay-once", "--set", '{"basis":"guessed"}'))
+        schema = json.loads((SCRIPT.parent.parent / "templates/schema.application.json").read_text())
+        reviewed = schema["types"]["Rule"]["properties"]["reviewed"]
+        self.assertEqual(reviewed["type"], "string")
+        self.assertIn("YYYY-MM-DD", reviewed["description"])
+
+
+class RulesIsATests(RepoFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        seed(self.repo)
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Concept", "props": {"name": "Request", "definition": "Something asked for"}},
+            {"op": "add", "type": "Concept", "props": {"name": "Record", "definition": "Something kept"}},
+            {"op": "add", "type": "Concept", "props": {"name": "Gift order", "definition": "An order for another"}},
+            {"op": "link", "from": "term:order", "rel": "is_a", "to": "term:request"},
+            {"op": "link", "from": "term:request", "rel": "is_a", "to": "term:record"},
+            {"op": "link", "from": "term:gift-order", "rel": "is_a", "to": "term:order"},
+            {"op": "add", "type": "Rule", "props": {"name": "Requests answered", "statement": "Answer requests"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Records kept", "statement": "Keep records"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Orders owned", "statement": "Orders have an owner"}},
+            {"op": "link", "from": "rule:requests-answered", "rel": "constrains", "to": "term:request"},
+            {"op": "link", "from": "rule:records-kept", "rel": "constrains", "to": "term:record"},
+            {"op": "link", "from": "rule:records-kept", "rel": "constrains", "to": "term:order"},
+            {"op": "link", "from": "rule:orders-owned", "rel": "constrains", "to": "term:order"}))
+
+    def test_concept_inherits_ancestor_rules_nearest_first(self):
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:gift-order")],
+                         [("rule:orders-owned", "term:order"), ("rule:records-kept", "term:order"),
+                          ("rule:requests-answered", "term:request")])
+
+    def test_capability_sees_ancestors_of_what_it_changes(self):
+        self.repo.ok("unlink", "--from", "rule:records-kept", "--rel", "constrains", "--to", "term:order")
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "cap:place-order")],
+                         [("rule:orders-owned", "term:order"), ("rule:requests-answered", "term:request"),
+                          ("rule:records-kept", "term:record")])
+
+
+class OldStateSchemaTests(RepoFixture, unittest.TestCase):
+    def test_list_state_accepted_when_schema_declares_string(self):
+        seed(self.repo)
+        edit_schema(self.repo, lambda s: s["relations"]["changes"].__setitem__(
+            "properties", {"from_state": {"type": "string"}, "to_state": {"type": "string"}}))
+        self.repo.ok("update", "--id", "term:order", "--set", '{"states":["open","held","paid"]}')
+        link = ("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order", "--props")
+        self.repo.ok(*link, '{"from_state":["open","held"],"to_state":"paid"}')
+        self.assertTrue(self.repo.ok("validate")["valid"])
+        self.assertIn("'shipped' is not a state", self.repo.fails(*link, '{"to_state":["paid","shipped"]}'))
+        self.assertIn("non-empty list of strings", self.repo.fails(*link, '{"to_state":[]}'))
+        self.assertIn("non-empty list of strings", self.repo.fails(*link, '{"to_state":3}'))
+
+
+class UpgradeSchemaTests(RepoFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        seed(self.repo)
+        self.path = self.repo.root / ".ontology/schema.json"
+
+        def make_old(s):
+            for p in ("basis", "reviewed"):
+                del s["types"]["Rule"]["properties"][p]
+            del s["types"]["Concept"]["properties"]["distinct_from"]
+            s["types"]["Concept"]["properties"]["owner_note"] = {"type": "string"}  # user-added
+            s["types"]["Concept"]["description"] = "Our own words"
+            s["relations"]["changes"]["properties"] = {"from_state": {"type": "string"}}
+            del s["relations"]["supersedes"]
+            s["summary_types"] = ["Area"]
+            s["competency_questions"] = ["Who pays?"]
+            s["text_lint_allow"] = ["FooBarBaz"]
+        edit_schema(self.repo, make_old)
+
+    def test_dry_run_lists_exactly_the_missing_pieces_and_writes_nothing(self):
+        before = self.path.read_text()
+        out = self.repo.ok("upgrade-schema")
+        self.assertEqual(out, {"template": "application", "applied": False, "added": {
+            "types": [], "properties": {"Concept": ["distinct_from"], "Rule": ["basis", "reviewed"]},
+            "relations": ["supersedes"], "relation_properties": {"changes": ["to_state"]},
+            "summary_types": ["Actor", "Capability", "Rule"]}})
+        self.assertEqual(self.path.read_text(), before)
+
+    def test_apply_is_additive_then_a_no_op(self):
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertEqual((out["applied"], out["valid"], out["errors"]), (True, True, []))
+        s = json.loads(self.path.read_text())
+        concept = s["types"]["Concept"]
+        self.assertEqual(concept["description"], "Our own words")
+        self.assertEqual(concept["properties"]["owner_note"], {"type": "string"})
+        self.assertIn("banned synonyms", concept["properties"]["avoid"]["description"])
+        self.assertIn("basis", s["types"]["Rule"]["properties"])
+        # The old string type on from_state is left as it is; the engine tolerates it.
+        self.assertEqual(s["relations"]["changes"]["properties"]["from_state"], {"type": "string"})
+        self.assertIn("to_state", s["relations"]["changes"]["properties"])
+        self.assertEqual(s["summary_types"], ["Area", "Actor", "Capability", "Rule"])
+        self.assertEqual((s["competency_questions"], s["text_lint_allow"]), (["Who pays?"], ["FooBarBaz"]))
+        self.repo.ok("add", "--type", "Rule", "--props", '{"statement":"x","basis":"stated_by_owner"}')
+        text = self.path.read_text()
+        again = self.repo.ok("upgrade-schema", "--apply")
+        self.assertFalse(again["applied"])
+        self.assertFalse(any(again["added"].values()))
+        self.assertEqual(self.path.read_text(), text)
+
+    def test_legacy_relation_without_properties_keeps_its_fallback(self):
+        edit_schema(self.repo, lambda s: s["relations"]["changes"].pop("properties"))
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertNotIn("changes", out["added"]["relation_properties"])
+        self.assertNotIn("properties", json.loads(self.path.read_text())["relations"]["changes"])
+
+    def test_empty_or_missing_template_is_a_no_op(self):
+        for template in ("empty", None, "nope"):
+            edit_schema(self.repo, lambda s: s.__setitem__("template", template) if template else s.pop("template"))
+            text = self.path.read_text()
+            out = self.repo.ok("upgrade-schema", "--apply")
+            self.assertFalse(out["applied"])
+            self.assertFalse(any(out["added"].values()))
+            self.assertEqual(self.path.read_text(), text)
 
 
 class PerformanceTests(RepoFixture, unittest.TestCase):

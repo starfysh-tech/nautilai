@@ -34,9 +34,19 @@ setup" is a Rule. The mechanics behind such a promise are implementation, so lea
 out: step order, retries, waits, timeouts, when a charge is settled, and how a ledger
 records it.
 
-A Rule is a promise the system can break, so breaking it is a bug. A physical or outside
-constraint the system cannot break, such as "the device only joins 2.4 GHz networks",
-is not a Rule. State it in the definition of the Concept it limits.
+A Rule is a promise the system can break, so breaking it is a bug. Test each one: a Rule
+names a mistake that would still compile and pass type checks. If you cannot describe a
+believable change to the system that breaks it, it is not a Rule. A fact about a thing
+belongs in its Concept's definition. A physical or outside constraint the system cannot
+break, such as "the device only joins 2.4 GHz networks", also goes in the definition of
+the Concept it limits. "The owner never pays for a failed setup" passes the test: a
+change that charges before the setup is confirmed breaks it.
+
+A Rule records where it came from. `basis` is `confirmed_in_code` when an agent checked
+the promise in the code, or `stated_by_owner` when the owner stated an intent the code
+does not (yet) show. `reviewed` is the date (YYYY-MM-DD) the Rule was last checked. When
+you answer from the map, treat a `stated_by_owner` Rule as intent, not as proof of
+current behavior.
 
 Every Rule says where it holds when it does not hold everywhere, for example "on this
 phone" or "for the same account". Claiming more than the code delivers is an error: "the
@@ -44,6 +54,13 @@ same hardware is never charged twice" was wrong because it held only against the
 stored on one phone. A Rule about identity also says how the thing is recognised, in
 domain terms: "a device is recognised by its hardware identity, even when its name
 changes", not only "a device is recognised".
+
+Name each thing one way. A Concept's `aliases` are other names for it that are fine to
+use. Its `avoid` lists banned synonyms: words that mean this Concept but should not be
+used, such as "client" on a Concept named Customer. Its `distinct_from` lists words that
+sound related but mean something else, each as `"word: how it differs"`, such as
+`"Account: the login a customer signs in with, not the customer"`. `validate` warns when
+one term names two Concepts, or names one Concept and is in another's `avoid`.
 
 Keep it small. Record what helps answer the competency questions that `summary` prints.
 A screen is not a Concept, and a timer or poller is not an Actor. Link concepts with
@@ -67,8 +84,13 @@ The engine enforces the structural part. Each type accepts only its defined prop
 so a property such as `framework` or `path` is rejected, and a `sources` field is
 refused. Link props are closed per relation: `changes` takes `from_state` and `to_state`
 (each one state or a list of states), `relates_to` takes `kind` and `note`, and the rest take
-none. An `add` with an explicit id must use the type's prefix. Free text it cannot
-police; keeping code out of names and summaries is on you.
+none. An `add` with an explicit id must use the type's prefix. Free text it can only flag:
+`validate` warns when a name, summary or definition looks like code (a file name with a
+code extension, a path, `::`, a call such as `foo()`, a camelCase
+identifier, a URL). Reword the text in domain terms. When the flagged word is a genuine
+domain term, such as a product or vendor name kept as an approved vocabulary exception,
+add it to `text_lint_allow` in `schema.json` with the user's OK. The warning is never an
+error, and keeping code out of the text stays your job.
 
 ## Engine
 
@@ -105,8 +127,15 @@ Python 3.10+ and nothing else. It finds the store at `$ONTOLOGY_DIR`, else
    - For a question of a known shape, use the query recipes below.
 3. **Treat it as a map, not as proof.** The graph says what the system should do; the
    code says what it does. The map cannot tell you where behavior lives, so find the
-   code yourself, and cite it as `file:line` from the code, never from the graph.
-4. **Write back what the task taught you.** Apply these and list them in your final
+   code yourself, and cite it as `file:line` from the code, never from the graph. A Rule
+   with `basis: stated_by_owner` is intent; check the code before you say it holds.
+4. **Check the rules before you finish.** For each capability or concept the task
+   changed, run `rules --id <id>`; each Rule shows its `basis` and `reviewed` date. In
+   your final message, say in one line per must-level Rule whether the change keeps it,
+   with `file:line` evidence from the code. A `stated_by_owner` Rule is intent: say
+   whether the change moves the code toward it or away from it, not that it already
+   holds. If a Rule no longer holds, stop and ask the user before you finish.
+5. **Write back what the task taught you.** Apply these and list them in your final
    message:
    - a new entity or relation for behavior you confirmed in code, described in domain
      terms
@@ -117,7 +146,7 @@ Python 3.10+ and nothing else. It finds the store at `$ONTOLOGY_DIR`, else
    - adding or changing a `Decision` or `Rule` (these record intent, not code)
    - adding, changing or removing a competency question
    - editing `schema.json`
-5. **Never record a secret.** The engine rejects properties named like secrets
+6. **Never record a secret.** The engine rejects properties named like secrets
    (`password`, `token`, `api_key`, …) but cannot see values.
 
 The log is append-only, so every applied write is recoverable from `graph.jsonl`;
@@ -128,7 +157,7 @@ The log is append-only, so every applied write is recoverable from `graph.jsonl`
 | Question | Run |
 |---|---|
 | What does the map answer, and what is still open? | `summary` (each question is marked `[answered]`, `[open]` or `[out of scope]`, with its expected answer) |
-| What rules apply to X? | `rules --id X`: rules on X, on the concepts X changes or reads, and on X's area and its ancestors, each with `via` saying why it applies |
+| What rules apply to X? | `rules --id X`: rules on X, on the concepts X changes or reads, on X's area and its ancestor areas, and on X's `is_a` ancestors, each with `via` saying why it applies |
 | Who can do X? | `neighbors --id X --rel uses --direction in` |
 | What changes concept C, and how? | `neighbors --id C --rel changes --direction in`; each link shows its `from_state` and `to_state` |
 | Why is X like this? | `neighbors --id X --rel governs --direction in` |
@@ -147,10 +176,10 @@ found in the code. Read the code; do not grow the map to cover it.
 | `status` | Whether a store exists, where, shared or local, counts |
 | `summary [--limit N]` | Markdown overview: counts by type, the main areas, actors, capabilities, the rules, and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
 | `types` | The schema: every type, property, and relation with its description |
-| `find [--type T] [--where JSON] [--text S]` | Search entities |
+| `find [--type T] [--where JSON] [--text S]` | Search entities. Each `--text` hit carries `matched`, the property that matched |
 | `get --id ID` | One entity with incoming and outgoing relations |
 | `neighbors --id ID [--rel R] [--direction in\|out\|both] [--depth N]` | Walk the graph, showing each link's props (`--dir` still works) |
-| `rules --id ID` | The Rules that apply to an entity, each with `via`: on it directly, on a concept it changes or reads, or on its area or an ancestor area |
+| `rules --id ID` | The Rules that apply to an entity, each with its `basis`, `reviewed` date and `via`: on it directly, on a concept it changes or reads, on its area or an ancestor area, or on an `is_a` ancestor |
 | `questions list` | The competency questions, numbered, with `answered_by`, `expected` and `status` |
 | `questions add --text T [--answered-by a,b] [--expected E] [--status answered\|out_of_scope]` | Add a question |
 | `questions update --n N [--text T] [--answered-by a,b] [--expected E] [--status answered\|out_of_scope\|open]` | Change question N |
@@ -160,10 +189,11 @@ found in the code. Read the code; do not grow the map to cover it.
 | `update --id ID [--set JSON] [--unset a,b]` | Change properties |
 | `remove --id ID` | Remove an entity and every relation touching it, and drop it from every question's `answered_by` |
 | `rename --id OLD --to NEW` | Change an id and repoint all its relations and every question's `answered_by` |
-| `merge --from DUP --into KEEP [--force]` | Same type only: move DUP's relations onto KEEP, add DUP's name to KEEP's aliases where the type has them, point questions at KEEP, remove DUP. Refuses when DUP has differing props or conflicting edges and names each conflict; `--force` proceeds and lists what was dropped. Ask the user first |
+| `merge --from DUP --into KEEP [--force]` | Same type only: move DUP's relations onto KEEP, add DUP's name to KEEP's aliases where the type has them, point questions at KEEP, remove DUP. When a text prop has a value on both and they differ, KEEP's text wins and the result lists DUP's under `overridden`. Refuses on a text prop only DUP has (it is not carried over), on other differing props, and on conflicting edges, and names each conflict; `--force` proceeds, drops DUP's conflicting edges (such as a second `part_of` on a relation that allows one), and lists them under `conflicting_edges`. Ask the user first |
 | `link` / `unlink --from ID --rel R --to ID [--props JSON]` | Add or remove a relation. An identical repeat is a no-op; the same link with different props reports `updated` |
-| `apply --file F\|- [--dry-run]` | Apply a JSONL batch; all or nothing |
+| `apply --file F\|- [--dry-run]` | Apply a JSONL batch; all or nothing. Both forms return the `warnings` for the graph as it would be after the batch |
 | `validate` | Re-check the whole graph, e.g. after editing the schema. Returns `valid`, `errors` and `warnings` (see below) |
+| `upgrade-schema [--apply] [--exclude a,b]` | Compare the store's `schema.json` with its template and print what the template adds (types, properties, relations, relation props, summary types). It proposes every template type and relation the store lacks, including ones the user deleted on purpose; show the list and pass `--exclude` for those. Writes nothing without `--apply`; with it, writes the additions and reports validity. It never removes or changes an existing definition, the competency questions, or `text_lint_allow`. Ask the user before `--apply` |
 | `compact` | Rewrite the log as a snapshot; keeps original timestamps and the 5 newest backups |
 | `init --template application\|empty [--shared] [--force]` | Create the store (the wizard runs this) |
 
@@ -196,6 +226,9 @@ as warnings and still exits 0:
 - a Rule that constrains nothing
 - a Concept, Capability or Rule that serves no question: it is in no `answered_by` list
   and not one hop from an entry that is
+- a term that is the name or alias of two Concepts, or one Concept's name or alias and
+  another's `avoid`
+- free text that looks like code, unless the term is in `text_lint_allow`
 
 Treat warnings as gaps to fix or to leave out on purpose, not as noise.
 
@@ -227,4 +260,4 @@ absent; a truncated last line is ignored with a warning.
 
 The other ops are `{"op":"remove","id":ID}` and
 `{"op":"unlink","from":ID,"rel":R,"to":ID}`. A `merge` line takes `"force": true` to
-proceed past conflicts.
+proceed past conflicts, dropping and listing what still conflicts.
