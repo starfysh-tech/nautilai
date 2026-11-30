@@ -127,8 +127,8 @@ def parse_json(text: str, what: str) -> dict:
     return value
 
 
-def emit(value, compact: bool = False) -> None:
-    if compact:
+def emit(value, one_line: bool = False) -> None:
+    if one_line:
         print(json.dumps(value, separators=(",", ":")))
     else:
         print(json.dumps(value, indent=2, sort_keys=False))
