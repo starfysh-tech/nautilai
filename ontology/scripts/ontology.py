@@ -189,6 +189,12 @@ class Store:
             raise UsageError(f"{self.schema_path} is not valid JSON: {e}") from None
         if not isinstance(schema, dict):
             raise UsageError(f"{self.schema_path} must be a JSON object")
+        for key in ("types", "relations"):
+            if not isinstance(schema.get(key, {}), dict):
+                raise UsageError(f"schema.json: '{key}' must be an object, got {json_type(schema[key])}")
+        for r, rdef in schema.get("relations", {}).items():
+            if not isinstance(rdef, dict):
+                raise UsageError(f"schema.json: relation '{r}' must be an object, got {json_type(rdef)}")
         return schema
 
     def schema(self) -> dict:
@@ -2146,7 +2152,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def read_ops(path: str) -> list:
-    text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+    try:
+        text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+    except OSError as e:
+        raise UsageError(f"cannot read {path}: {e.strerror}") from None
     ops = []
     for n, line in enumerate(text.splitlines(), 1):
         if line.strip():

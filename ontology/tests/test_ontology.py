@@ -1333,6 +1333,33 @@ class SchemaShapeTests(RepoFixture, unittest.TestCase):
         self.assertIn("schema: type 'Event' must be an object, got string", errs)
         self.assertIn("schema: Actor properties must be an object, got array", errs)
 
+    def test_malformed_top_level_is_a_clean_error(self):
+        seed(self.repo)
+        cases = [
+            (lambda s: s.__setitem__("types", ["Area"]), "'types' must be an object, got array"),
+            (lambda s: s["relations"].__setitem__("part_of", "x"),
+             "relation 'part_of' must be an object, got string"),
+        ]
+        for break_schema, message in cases:
+            with self.subTest(message=message):
+                original = (self.repo.root / ".ontology/schema.json").read_text()
+                edit_schema(self.repo, break_schema)
+                try:
+                    for args in (("validate",), ("upgrade-schema", "--apply"), ("summary",)):
+                        r = self.repo.run(*args)
+                        self.assertEqual(r.returncode, 2, (args, r.stderr))
+                        self.assertNotIn("Traceback", r.stderr)
+                        self.assertIn(message, r.stderr)
+                finally:
+                    (self.repo.root / ".ontology/schema.json").write_text(original)
+
+    def test_missing_batch_file_is_a_clean_error(self):
+        seed(self.repo)
+        r = self.repo.run("apply", "--file", "no-such-batch.jsonl")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("cannot read no-such-batch.jsonl", r.stderr)
+
 
 def validate_out(repo):
     r = repo.run("validate")
