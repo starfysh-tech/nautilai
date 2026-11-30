@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.45.0](https://github.com/starfysh-tech/nautilai/compare/v2.44.0...v2.45.0) (2026-11-30)
+
+
+### Features
+
+* **ontology:** verify map answers, add vocabulary checks and rule provenance ([#202](https://github.com/starfysh-tech/nautilai/issues/202)) ([1eaf2b6](https://github.com/starfysh-tech/nautilai/commit/1eaf2b6d7b5616cca4c7b374496a3b33215b22d5))
+
 ## [2.44.0](https://github.com/starfysh-tech/nautilai/compare/v2.43.0...v2.44.0) (2026-11-28)
 
 
