@@ -351,63 +351,76 @@ class Graph:
         keys += [k for k in self._in.get(eid, {}) if k[0] != eid]
         return keys
 
+    def _replay_batch(self, r: dict) -> None:
+        # One write's records. Logs written before batch lines hold them one per line.
+        records = r["records"]
+        if not isinstance(records, list):
+            raise ValueError("batch record has no records array")
+        for sub in records:
+            if not isinstance(sub, dict) or sub.get("op") == "batch":
+                raise ValueError("a batch holds only single records")
+            self.replay(sub)
+
+    def _replay_add(self, r: dict) -> None:
+        # Logs written before code links were removed may carry these; drop them.
+        e = {k: v for k, v in r["entity"].items() if k not in ("sources", "verified")}
+        if not isinstance(e.get("props"), dict) or not isinstance(e["id"], str):
+            raise ValueError("add record has no id or props")
+        self.entities[e["id"]] = e
+
+    def _replay_update(self, r: dict) -> None:
+        target = self.entities.get(r["id"])
+        if target is None:
+            return
+        target["props"].update(r.get("set", {}))
+        for k in r.get("unset", []):
+            target["props"].pop(k, None)
+        target["updated"] = r.get("ts", target.get("updated"))
+
+    def _replay_remove(self, r: dict) -> None:
+        self.entities.pop(r["id"], None)
+        for key in self.touching(r["id"]):
+            self.pop_edge(key)
+
+    def _replay_link(self, r: dict) -> None:
+        # Older engines could write "props": null; read it as no props.
+        props = r.get("props")
+        edge = {"from": r["from"], "rel": r["rel"], "to": r["to"], "props": {} if props is None else props}
+        if not isinstance(edge["props"], dict):
+            raise ValueError("link record props is not an object")
+        if r.get("ts"):
+            edge["ts"] = r["ts"]
+        self.set_edge(edge)
+
+    def _replay_unlink(self, r: dict) -> None:
+        self.pop_edge((r["from"], r["rel"], r["to"]))
+
+    def _replay_rename(self, r: dict) -> None:
+        old, new = r["id"], r["to"]
+        renamed: dict | None = self.entities.pop(old, None)
+        if renamed is None:
+            return
+        e = renamed
+        e["id"] = new
+        e["updated"] = r.get("ts", e.get("updated"))
+        self.entities[new] = e
+        moved = [self.pop_edge(key) for key in self.touching(old)]
+        for moved_edge in moved:
+            if moved_edge is not None:
+                self.set_edge({**moved_edge,
+                               "from": new if moved_edge["from"] == old else moved_edge["from"],
+                               "to": new if moved_edge["to"] == old else moved_edge["to"]})
+
     def replay(self, r: dict) -> None:
         op = r["op"]
-        if op == "batch":
-            # One write's records. Logs written before batch lines hold them one per line.
-            records = r["records"]
-            if not isinstance(records, list):
-                raise ValueError("batch record has no records array")
-            for sub in records:
-                if not isinstance(sub, dict) or sub.get("op") == "batch":
-                    raise ValueError("a batch holds only single records")
-                self.replay(sub)
-        elif op == "add":
-            # Logs written before code links were removed may carry these; drop them.
-            e = {k: v for k, v in r["entity"].items() if k not in ("sources", "verified")}
-            if not isinstance(e.get("props"), dict) or not isinstance(e["id"], str):
-                raise ValueError("add record has no id or props")
-            self.entities[e["id"]] = e
-        elif op == "update":
-            target = self.entities.get(r["id"])
-            if target is None:
-                return
-            target["props"].update(r.get("set", {}))
-            for k in r.get("unset", []):
-                target["props"].pop(k, None)
-            target["updated"] = r.get("ts", target.get("updated"))
-        elif op == "remove":
-            self.entities.pop(r["id"], None)
-            for key in self.touching(r["id"]):
-                self.pop_edge(key)
-        elif op == "link":
-            # Older engines could write "props": null; read it as no props.
-            props = r.get("props")
-            edge = {"from": r["from"], "rel": r["rel"], "to": r["to"], "props": {} if props is None else props}
-            if not isinstance(edge["props"], dict):
-                raise ValueError("link record props is not an object")
-            if r.get("ts"):
-                edge["ts"] = r["ts"]
-            self.set_edge(edge)
-        elif op == "unlink":
-            self.pop_edge((r["from"], r["rel"], r["to"]))
-        elif op == "rename":
-            old, new = r["id"], r["to"]
-            renamed: dict | None = self.entities.pop(old, None)
-            if renamed is None:
-                return
-            e = renamed
-            e["id"] = new
-            e["updated"] = r.get("ts", e.get("updated"))
-            self.entities[new] = e
-            moved = [self.pop_edge(key) for key in self.touching(old)]
-            for moved_edge in moved:
-                if moved_edge is not None:
-                    self.set_edge({**moved_edge,
-                                   "from": new if moved_edge["from"] == old else moved_edge["from"],
-                                   "to": new if moved_edge["to"] == old else moved_edge["to"]})
-        else:
+        handlers = {"batch": self._replay_batch, "add": self._replay_add, "update": self._replay_update,
+                    "remove": self._replay_remove, "link": self._replay_link, "unlink": self._replay_unlink,
+                    "rename": self._replay_rename}
+        # A non-string op (a list, say) is unknown too, and must not reach the dict lookup.
+        handler = handlers.get(op) if isinstance(op, str) else None
+        if handler is None:
             raise ValueError(f"unknown op {op!r}")
+        handler(r)
 
     def out_edges(self, eid: str, rel: str | None = None) -> list[dict]:
         return [e for e in self._out.get(eid, {}).values() if rel is None or e["rel"] == rel]
@@ -490,6 +503,27 @@ def relation_props(rel: str, rdef: dict) -> dict:
     return LEGACY_LINK_PROPS.get(rel, {})
 
 
+def _typed_link_props(pdefs: dict) -> dict:
+    """The link property definitions to check values against. check_state owns
+    from_state/to_state: a declared type must not refuse a list of states."""
+    if not isinstance(pdefs, dict):
+        return {}
+    return {k: ({kk: vv for kk, vv in v.items() if kk != "type"} if k in STATE_PROPS and isinstance(v, dict) else v)
+            for k, v in pdefs.items()}
+
+
+def _undeclared_link_props(rel: str, rdef: dict, pdefs: dict, props: dict, bad: set[str],
+                           label: str) -> list[str]:
+    if rdef.get("additional_properties") is True:
+        return []
+    errors = []
+    for name in props:
+        if name not in pdefs and name.lower() not in bad:
+            errors.append(f"{label}: link property '{name}' is not declared on '{rel}' "
+                          f"(allowed: {', '.join(sorted(pdefs)) or 'none'})")
+    return errors
+
+
 def check_link_props(schema: dict, rel: str, rdef: dict | None, props: dict, label: str) -> list[str]:
     errors = []
     bad = forbidden_for(schema, rdef or {}) & {k.lower() for k in props}
@@ -498,18 +532,39 @@ def check_link_props(schema: dict, rel: str, rdef: dict | None, props: dict, lab
     if rdef is None:
         return errors
     pdefs = relation_props(rel, rdef)
-    # check_state owns from_state/to_state: a declared type must not refuse a list of states.
-    typed = {k: ({kk: vv for kk, vv in v.items() if kk != "type"} if k in STATE_PROPS and isinstance(v, dict) else v)
-             for k, v in pdefs.items()} if isinstance(pdefs, dict) else {}
+    typed = _typed_link_props(pdefs)
     for p in rdef.get("required", []):
         if props.get(p) in (None, ""):
             errors.append(f"{label}: missing required link property '{p}' for '{rel}'")
-    if rdef.get("additional_properties") is not True:
-        for name in props:
-            if name not in pdefs and name.lower() not in bad:
-                errors.append(f"{label}: link property '{name}' is not declared on '{rel}' "
-                              f"(allowed: {', '.join(sorted(pdefs)) or 'none'})")
+    errors.extend(_undeclared_link_props(rel, rdef, pdefs, props, bad, label))
     errors.extend(check_values(typed, props, label))
+    return errors
+
+
+def _link_endpoint_errors(g: Graph, src: str, rel: str, dst: str, rdef: dict, label: str) -> list[str]:
+    errors = []
+    stype, dtype = g.entities[src]["type"], g.entities[dst]["type"]
+    allowed_from, allowed_to = rdef.get("from", ["*"]), rdef.get("to", ["*"])
+    if "*" not in allowed_from and stype not in allowed_from:
+        errors.append(f"{label}: '{rel}' cannot start at a {stype} (allowed: {allowed_from})")
+    if "*" not in allowed_to and dtype not in allowed_to:
+        errors.append(f"{label}: '{rel}' cannot end at a {dtype} (allowed: {allowed_to})")
+    return errors
+
+
+def _link_cardinality_errors(g: Graph, src: str, rel: str, dst: str, rdef: dict, label: str) -> list[str]:
+    errors = []
+    card = rdef.get("cardinality", "many_to_many")
+    # Filtering on the other end excludes this very edge, so an existing edge never
+    # conflicts with itself.
+    if card in ("many_to_one", "one_to_one"):
+        outs = [e for e in g.out_edges(src, rel) if e["to"] != dst]
+        if outs:
+            errors.append(f"{label}: {src} already has a '{rel}' ({outs[0]['to']}); {card} allows one")
+    if card in ("one_to_many", "one_to_one"):
+        ins = [e for e in g.in_edges(dst, rel) if e["from"] != src]
+        if ins:
+            errors.append(f"{label}: {dst} already has an incoming '{rel}' ({ins[0]['from']}); {card} allows one")
     return errors
 
 
@@ -529,23 +584,8 @@ def check_link(schema: dict, g: Graph, src: str, rel: str, dst: str, new: bool,
             known = ", ".join(sorted(schema["relations"])) or "none"
             return [f"{label}: unknown relation '{rel}' (schema allows: {known})"]
         return check_link_props(schema, rel, None, props, label)
-    stype, dtype = g.entities[src]["type"], g.entities[dst]["type"]
-    allowed_from, allowed_to = rdef.get("from", ["*"]), rdef.get("to", ["*"])
-    if "*" not in allowed_from and stype not in allowed_from:
-        errors.append(f"{label}: '{rel}' cannot start at a {stype} (allowed: {allowed_from})")
-    if "*" not in allowed_to and dtype not in allowed_to:
-        errors.append(f"{label}: '{rel}' cannot end at a {dtype} (allowed: {allowed_to})")
-    card = rdef.get("cardinality", "many_to_many")
-    # Filtering on the other end excludes this very edge, so an existing edge never
-    # conflicts with itself.
-    if card in ("many_to_one", "one_to_one"):
-        outs = [e for e in g.out_edges(src, rel) if e["to"] != dst]
-        if outs:
-            errors.append(f"{label}: {src} already has a '{rel}' ({outs[0]['to']}); {card} allows one")
-    if card in ("one_to_many", "one_to_one"):
-        ins = [e for e in g.in_edges(dst, rel) if e["from"] != src]
-        if ins:
-            errors.append(f"{label}: {dst} already has an incoming '{rel}' ({ins[0]['from']}); {card} allows one")
+    errors.extend(_link_endpoint_errors(g, src, rel, dst, rdef, label))
+    errors.extend(_link_cardinality_errors(g, src, rel, dst, rdef, label))
     # A path dst ->* src never needs the edge src -> dst itself, so this holds whether
     # or not the edge is already in g.
     if cycles and rdef.get("acyclic") and (src == dst or (new and g.reaches(dst, src, rel))):
@@ -599,15 +639,8 @@ def check_state(schema: dict, g: Graph, label: str, dst: str, props: dict) -> li
     return errors
 
 
-def op_shape_errors(op) -> list[str]:
-    """Structural checks on one batch op, before anything is applied."""
-    if not isinstance(op, dict):
-        return [f"must be a JSON object, got {json_type(op)}"]
-    if "sources" in op:
-        return ["'sources' is not accepted: file paths are implementation, and the ontology records behavior only"]
-    kind = op.get("op")
-    if kind not in OPS:
-        return [f"unknown op {kind!r} ({', '.join(OPS)})"]
+def _string_field_errors(kind: str, op: dict) -> list[str]:
+    """The required-string checks of op_shape_errors, for an op of a known kind."""
     errors = []
     for name in STRING_FIELDS[kind]:
         v = op.get(name)
@@ -615,6 +648,12 @@ def op_shape_errors(op) -> list[str]:
             errors.append(f"missing or non-string field '{name}'")
     if kind == "add" and op.get("id") is not None and (not isinstance(op["id"], str) or not op["id"].strip()):
         errors.append("field 'id' must be a non-empty string when given")
+    return errors
+
+
+def _typed_field_errors(kind: str, op: dict) -> list[str]:
+    """The object, array and boolean field checks of op_shape_errors, for an op of a known kind."""
+    errors = []
     for name in OBJECT_FIELDS.get(kind, []):
         if name in op and not isinstance(op[name], dict):
             errors.append(f"field '{name}' must be an object, got {json_type(op[name])}")
@@ -625,6 +664,18 @@ def op_shape_errors(op) -> list[str]:
     if kind == "merge" and "force" in op and not isinstance(op["force"], bool):
         errors.append(f"field 'force' must be a boolean, got {json_type(op['force'])}")
     return errors
+
+
+def op_shape_errors(op) -> list[str]:
+    """Structural checks on one batch op, before anything is applied."""
+    if not isinstance(op, dict):
+        return [f"must be a JSON object, got {json_type(op)}"]
+    if "sources" in op:
+        return ["'sources' is not accepted: file paths are implementation, and the ontology records behavior only"]
+    kind = op.get("op")
+    if kind not in OPS:
+        return [f"unknown op {kind!r} ({', '.join(OPS)})"]
+    return _string_field_errors(kind, op) + _typed_field_errors(kind, op)
 
 
 # ---------------------------------------------------------------- operations
@@ -675,6 +726,124 @@ def field(op: dict, name: str) -> str:
     return value
 
 
+def _merge_prop_conflicts(d: dict, k: dict, dup: str, keep: str) -> tuple[list[str], dict, list[dict]]:
+    """DUP's properties a merge into KEEP would lose, as (conflicts, dropped_props), and the
+    differing strings where KEEP's wording wins, as overridden."""
+    conflicts: list[str] = []
+    dropped_props: dict = {}
+    overridden: list[dict] = []
+    for name, value in d["props"].items():
+        if name in IDENTITY_PROPS:
+            continue
+        if name in k["props"] and isinstance(value, str) and isinstance(k["props"][name], str):
+            if k["props"][name] != value:
+                overridden.append({"prop": name, "dup_value": value})
+            continue
+        if name not in k["props"]:
+            dropped_props[name] = value
+            conflicts.append(f"property '{name}': {dup} has {value!r}, {keep} has none")
+        elif k["props"][name] != value:
+            dropped_props[name] = value
+            conflicts.append(f"property '{name}': {dup} has {value!r}, {keep} has {k['props'][name]!r}")
+    return conflicts, dropped_props, overridden
+
+
+def _single_valued_held(schema: dict, scratch: Graph, keep: str, rel: str, src: str,
+                        dst: str) -> tuple[dict | None, str]:
+    """The edge KEEP already holds that leaves a single-valued relation no room for src -rel-> dst,
+    or None, together with the relation's cardinality."""
+    rdef = schema["relations"].get(rel)
+    card = rdef.get("cardinality", "many_to_many") if isinstance(rdef, dict) else "many_to_many"
+    held = None
+    if src == keep and card in ("many_to_one", "one_to_one"):
+        held = next((x for x in scratch.out_edges(keep, rel) if x["to"] != dst), None)
+    if held is None and dst == keep and card in ("one_to_many", "one_to_one"):
+        held = next((x for x in scratch.in_edges(keep, rel) if x["from"] != src), None)
+    return held, card
+
+
+def _merge_edge_records(schema: dict, g: Graph, dup: str, keep: str, ts: str,
+                        conflicts: list[str]) -> tuple[list[dict], list[str], list[dict], int, int]:
+    """Link records moving DUP's edges onto KEEP, each checked on a scratch copy of g. Appends
+    a line to `conflicts` per conflicting edge; returns (records, errors, conflicting_edges,
+    moved, skipped)."""
+    scratch = g.copy()
+    dup_keys = g.touching(dup)
+    for key in dup_keys:
+        scratch.pop_edge(key)
+    records: list[dict] = []
+    errors: list[str] = []
+    conflicting_edges: list[dict] = []
+    moved, skipped = 0, 0
+    for key in dup_keys:
+        e = g.edges[key]
+        src = keep if e["from"] == dup else e["from"]
+        dst = keep if e["to"] == dup else e["to"]
+        if src == keep and dst == keep:
+            skipped += 1
+            continue
+        existing = scratch.edges.get((src, e["rel"], dst))
+        if existing is not None:
+            skipped += 1
+            if existing["props"] != e["props"]:
+                conflicting_edges.append({"from": src, "rel": e["rel"], "to": dst,
+                                          "dropped_props": e["props"], "kept_props": existing["props"]})
+                conflicts.append(f"relation {edge_label(src, e['rel'], dst)}: {dup}'s props {e['props']} "
+                                 f"differ from {keep}'s {existing['props']}")
+            continue
+        # A single-valued relation KEEP already holds (a second parent, say) is a conflict
+        # like a differing edge: force drops DUP's edge, otherwise the merge is refused.
+        held, card = _single_valued_held(schema, scratch, keep, e["rel"], src, dst)
+        if held is not None:
+            skipped += 1
+            conflicting_edges.append({"from": src, "rel": e["rel"], "to": dst, "dropped_props": e["props"],
+                                      "kept_props": held["props"],
+                                      "kept": edge_label(held["from"], held["rel"], held["to"])})
+            conflicts.append(f"relation {edge_label(src, e['rel'], dst)}: {keep} already has "
+                             f"{edge_label(held['from'], held['rel'], held['to'])}; {card} allows one")
+            continue
+        errs = check_link(schema, scratch, src, e["rel"], dst, new=True, props=e["props"])
+        if errs:
+            errors.extend(errs)
+            continue
+        rec = {"op": "link", "from": src, "rel": e["rel"], "to": dst, "props": e["props"], "ts": ts}
+        scratch.replay(rec)
+        records.append(rec)
+        moved += 1
+    return records, errors, conflicting_edges, moved, skipped
+
+
+def _has_alias_array(schema: dict, etype: str) -> bool:
+    """Whether the type declares an `aliases` property of array type."""
+    tdef = schema["types"].get(etype)
+    pdefs = tdef.get("properties") if isinstance(tdef, dict) else None
+    pdef = pdefs.get("aliases") if isinstance(pdefs, dict) else None
+    return isinstance(pdef, dict) and pdef.get("type", "array") == "array"
+
+
+def _merge_alias_records(schema: dict, d: dict, k: dict, keep: str, ts: str) -> tuple[list[dict], list[str]]:
+    """The update record adding DUP's name and aliases to KEEP's aliases (none when the type
+    has no `aliases` array or nothing is new), and the names it adds."""
+    added_aliases: list[str] = []
+    if not _has_alias_array(schema, k["type"]):
+        return [], added_aliases
+    current = k["props"].get("aliases", [])
+    current = list(current) if isinstance(current, list) else []
+    own = label_of(k)
+    candidates = [label_of(d)] + [a for a in d["props"].get("aliases", []) or [] if isinstance(a, str)]
+    for name in candidates:
+        if name and name != own and name not in current:
+            current.append(name)
+            added_aliases.append(name)
+    if not added_aliases:
+        return [], added_aliases
+    merged = {**k["props"], "aliases": current}
+    errs = check_props(schema, k["type"], merged, keep)
+    if errs:
+        raise OntologyError("; ".join(errs))
+    return [{"op": "update", "id": keep, "set": {"aliases": current}, "unset": [], "ts": ts}], added_aliases
+
+
 def merge_records(schema: dict, g: Graph, dup: str, keep: str, ts: str,
                   force: bool = False) -> tuple[list[dict], dict]:
     """Expand a merge into primitive records (link, update, remove), validated against g.
@@ -696,92 +865,15 @@ def merge_records(schema: dict, g: Graph, dup: str, keep: str, ts: str,
     d, k = g.entities[dup], g.entities[keep]
     if d["type"] != k["type"]:
         raise OntologyError(f"cannot merge {dup} ({d['type']}) into {keep} ({k['type']}): types differ")
-    conflicts = []
-    dropped_props = {}
-    overridden = []
-    for name, value in d["props"].items():
-        if name in IDENTITY_PROPS:
-            continue
-        if name in k["props"] and isinstance(value, str) and isinstance(k["props"][name], str):
-            if k["props"][name] != value:
-                overridden.append({"prop": name, "dup_value": value})
-            continue
-        if name not in k["props"]:
-            dropped_props[name] = value
-            conflicts.append(f"property '{name}': {dup} has {value!r}, {keep} has none")
-        elif k["props"][name] != value:
-            dropped_props[name] = value
-            conflicts.append(f"property '{name}': {dup} has {value!r}, {keep} has {k['props'][name]!r}")
-    scratch = g.copy()
-    dup_keys = g.touching(dup)
-    for key in dup_keys:
-        scratch.pop_edge(key)
-    records, errors, conflicting_edges, moved, skipped = [], [], [], 0, 0
-    for key in dup_keys:
-        e = g.edges[key]
-        src = keep if e["from"] == dup else e["from"]
-        dst = keep if e["to"] == dup else e["to"]
-        if src == keep and dst == keep:
-            skipped += 1
-            continue
-        existing = scratch.edges.get((src, e["rel"], dst))
-        if existing is not None:
-            skipped += 1
-            if existing["props"] != e["props"]:
-                conflicting_edges.append({"from": src, "rel": e["rel"], "to": dst,
-                                          "dropped_props": e["props"], "kept_props": existing["props"]})
-                conflicts.append(f"relation {edge_label(src, e['rel'], dst)}: {dup}'s props {e['props']} "
-                                 f"differ from {keep}'s {existing['props']}")
-            continue
-        # A single-valued relation KEEP already holds (a second parent, say) is a conflict
-        # like a differing edge: force drops DUP's edge, otherwise the merge is refused.
-        rdef = schema["relations"].get(e["rel"])
-        card = rdef.get("cardinality", "many_to_many") if isinstance(rdef, dict) else "many_to_many"
-        held = None
-        if src == keep and card in ("many_to_one", "one_to_one"):
-            held = next((x for x in scratch.out_edges(keep, e["rel"]) if x["to"] != dst), None)
-        if held is None and dst == keep and card in ("one_to_many", "one_to_one"):
-            held = next((x for x in scratch.in_edges(keep, e["rel"]) if x["from"] != src), None)
-        if held is not None:
-            skipped += 1
-            conflicting_edges.append({"from": src, "rel": e["rel"], "to": dst, "dropped_props": e["props"],
-                                      "kept_props": held["props"],
-                                      "kept": edge_label(held["from"], held["rel"], held["to"])})
-            conflicts.append(f"relation {edge_label(src, e['rel'], dst)}: {keep} already has "
-                             f"{edge_label(held['from'], held['rel'], held['to'])}; {card} allows one")
-            continue
-        errs = check_link(schema, scratch, src, e["rel"], dst, new=True, props=e["props"])
-        if errs:
-            errors.extend(errs)
-            continue
-        rec = {"op": "link", "from": src, "rel": e["rel"], "to": dst, "props": e["props"], "ts": ts}
-        scratch.replay(rec)
-        records.append(rec)
-        moved += 1
+    conflicts, dropped_props, overridden = _merge_prop_conflicts(d, k, dup, keep)
+    records, errors, conflicting_edges, moved, skipped = _merge_edge_records(schema, g, dup, keep, ts, conflicts)
     if errors or (conflicts and not force):
         parts = errors + ([] if force else conflicts)
         hint = "" if force or not conflicts else \
             " (resolve the conflicts first, or pass force to drop them)"
         raise OntologyError(f"merge {dup} into {keep} refused{hint}: " + "; ".join(parts))
-    tdef = schema["types"].get(k["type"])
-    pdefs = tdef.get("properties") if isinstance(tdef, dict) else None
-    pdef = pdefs.get("aliases") if isinstance(pdefs, dict) else None
-    added_aliases = []
-    if isinstance(pdef, dict) and pdef.get("type", "array") == "array":
-        current = k["props"].get("aliases", [])
-        current = list(current) if isinstance(current, list) else []
-        own = label_of(k)
-        candidates = [label_of(d)] + [a for a in d["props"].get("aliases", []) or [] if isinstance(a, str)]
-        for name in candidates:
-            if name and name != own and name not in current:
-                current.append(name)
-                added_aliases.append(name)
-        if added_aliases:
-            merged = {**k["props"], "aliases": current}
-            errs = check_props(schema, k["type"], merged, keep)
-            if errs:
-                raise OntologyError("; ".join(errs))
-            records.append({"op": "update", "id": keep, "set": {"aliases": current}, "unset": [], "ts": ts})
+    alias_records, added_aliases = _merge_alias_records(schema, d, k, keep, ts)
+    records += alias_records
     records.append({"op": "remove", "id": dup, "ts": ts})
     result = {"merged": dup, "into": keep, "edges_moved": moved, "edges_skipped": skipped,
               "aliases_added": added_aliases, "forced": force, "overridden": overridden,
@@ -821,13 +913,132 @@ def removed_states(old: dict, new: dict) -> list:
     return [s for s in old_s if s not in new_s]
 
 
-def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
-    """Validate a batch against the current graph, then append it whole or not at all."""
-    schema = store.schema()
+def _apply_add(schema: dict, g: Graph, op: dict, ts: str) -> tuple[list[dict], dict]:
+    etype = op["type"]
+    props = op.get("props", {})
+    eid = op.get("id") or make_id(schema, g, etype, props)
+    if eid is None:
+        errs = check_props(schema, etype, props, f"new {etype}")
+        keys = schema["types"].get(etype, {}).get("id_from", ["name", "title", "statement"])
+        raise OntologyError("; ".join(errs + [
+            f"cannot derive an id: none of {keys} is set; pass an explicit \"id\""]))
+    if eid in g.entities:
+        raise OntologyError(f"{eid}: already exists; use update")
+    if op.get("id"):
+        check_prefix(schema, etype, eid)
+    errs = check_props(schema, etype, props, eid)
+    if errs:
+        raise OntologyError("; ".join(errs))
+    entity = {"id": eid, "type": etype, "props": props, "created": ts, "updated": ts}
+    return [{"op": "add", "entity": entity, "ts": ts}], {"added": eid}
+
+
+def _apply_update(schema: dict, g: Graph, op: dict, ts: str) -> tuple[list[dict], dict]:
+    eid = field(op, "id")
+    e = g.entities.get(eid)
+    if e is None:
+        raise OntologyError(f"{eid}: not found")
+    sets, unset = op.get("set", {}), op.get("unset", [])
+    merged = {**e["props"], **sets}
+    for k in unset:
+        merged.pop(k, None)
+    errs = check_props(schema, e["type"], merged, eid)
+    gone = removed_states(e["props"], merged)
+    for edge in g.in_edges(eid) if gone else []:
+        for s in edge_states(edge["props"]):
+            if s in gone:
+                errs.append(f"{eid}: cannot remove state {s!r}: "
+                            f"{edge_label(edge['from'], edge['rel'], edge['to'])} still uses it "
+                            "(re-link or unlink it first)")
+    if errs:
+        raise OntologyError("; ".join(errs))
+    return [{"op": "update", "id": eid, "set": sets, "unset": unset, "ts": ts}], {"updated": eid}
+
+
+def _apply_remove(g: Graph, questions, op: dict, ts: str) -> tuple[list[dict], dict]:
+    eid = field(op, "id")
+    if eid not in g.entities:
+        raise OntologyError(f"{eid}: not found")
+    rec = {"op": "remove", "id": eid, "ts": ts}
+    touched = retarget_questions(questions, eid, None)
+    return [rec], {"removed": eid, "edges_removed": len(g.touching(eid)), "questions_updated": touched}
+
+
+def _apply_link(schema: dict, g: Graph, op: dict, ts: str) -> tuple[list[dict], dict]:
+    src, rel, dst = field(op, "from"), field(op, "rel"), field(op, "to")
+    props = op.get("props", {})
+    key = (src, rel, dst)
+    exists = key in g.edges
+    errs = check_link(schema, g, src, rel, dst, new=not exists, props=props)
+    if errs:
+        raise OntologyError("; ".join(errs))
+    if exists and g.edges[key]["props"] == props:
+        return [], {"exists": edge_label(*key)}
+    rec = {"op": "link", "from": src, "rel": rel, "to": dst, "props": props, "ts": ts}
+    return [rec], {"updated" if exists else "linked": edge_label(*key)}
+
+
+def _apply_unlink(g: Graph, op: dict, ts: str) -> tuple[list[dict], dict]:
+    key = (field(op, "from"), field(op, "rel"), field(op, "to"))
+    if key not in g.edges:
+        raise OntologyError(f"{edge_label(*key)}: no such relation")
+    rec = {"op": "unlink", "from": key[0], "rel": key[1], "to": key[2], "ts": ts}
+    return [rec], {"unlinked": edge_label(*key)}
+
+
+def _apply_rename(schema: dict, g: Graph, questions, op: dict, ts: str) -> tuple[list[dict], dict]:
+    old, new = field(op, "id"), field(op, "to")
+    e = g.entities.get(old)
+    if e is None:
+        raise OntologyError(f"{old}: not found")
+    if new in g.entities:
+        raise OntologyError(f"{new}: already exists")
+    check_prefix(schema, e["type"], new)
+    rec = {"op": "rename", "id": old, "to": new, "ts": ts}
+    touched = retarget_questions(questions, old, new)
+    return [rec], {"renamed": old, "to": new, "edges_rewritten": len(g.touching(old)),
+                   "questions_updated": touched}
+
+
+def _apply_merge(schema: dict, g: Graph, questions, op: dict, ts: str) -> tuple[list[dict], dict]:
+    dup, keep = field(op, "from"), field(op, "into")
+    recs, result = merge_records(schema, g, dup, keep, ts, force=op.get("force", False))
+    touched = retarget_questions(questions, dup, keep)
+    return recs, {**result, "questions_updated": touched}
+
+
+def _apply_op(schema: dict, g: Graph, questions, op: dict, ts: str) -> tuple[list[dict], dict]:
+    """One shape-checked op validated against g: the records it writes (none for a link that
+    already exists as given) and its result. Remove, rename and merge also rewrite answered_by
+    in `questions` and list what they touched under the result's questions_updated."""
+    kind = op["op"]
+    if kind == "add":
+        return _apply_add(schema, g, op, ts)
+    if kind == "update":
+        return _apply_update(schema, g, op, ts)
+    if kind == "remove":
+        return _apply_remove(g, questions, op, ts)
+    if kind == "link":
+        return _apply_link(schema, g, op, ts)
+    if kind == "unlink":
+        return _apply_unlink(g, op, ts)
+    if kind == "rename":
+        return _apply_rename(schema, g, questions, op, ts)
+    return _apply_merge(schema, g, questions, op, ts)  # op_shape_errors admits nothing else
+
+
+def _batch_shape_errors(ops: list) -> list[str]:
     shape = []
     for i, op in enumerate(ops):
         where = f"op {i + 1} ({op.get('op')})" if isinstance(op, dict) else f"op {i + 1}"
         shape += [f"{where}: {err}" for err in op_shape_errors(op)]
+    return shape
+
+
+def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
+    """Validate a batch against the current graph, then append it whole or not at all."""
+    schema = store.schema()
+    shape = _batch_shape_errors(ops)
     if shape:
         raise OntologyError("batch rejected, nothing written:\n  " + "\n  ".join(shape))
     with store.lock():
@@ -843,98 +1054,13 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
             ts = now()
             where = f"op {i + 1} ({kind})"
             try:
-                recs = None
-                if kind == "add":
-                    etype = op["type"]
-                    props = op.get("props", {})
-                    eid = op.get("id") or make_id(schema, g, etype, props)
-                    if eid is None:
-                        errs = check_props(schema, etype, props, f"new {etype}")
-                        keys = schema["types"].get(etype, {}).get("id_from", ["name", "title", "statement"])
-                        raise OntologyError("; ".join(errs + [
-                            f"cannot derive an id: none of {keys} is set; pass an explicit \"id\""]))
-                    if eid in g.entities:
-                        raise OntologyError(f"{eid}: already exists; use update")
-                    if op.get("id"):
-                        check_prefix(schema, etype, eid)
-                    errs = check_props(schema, etype, props, eid)
-                    if errs:
-                        raise OntologyError("; ".join(errs))
-                    entity = {"id": eid, "type": etype, "props": props, "created": ts, "updated": ts}
-                    rec = {"op": "add", "entity": entity, "ts": ts}
-                    results.append({"added": eid})
-                elif kind == "update":
-                    eid = field(op, "id")
-                    e = g.entities.get(eid)
-                    if e is None:
-                        raise OntologyError(f"{eid}: not found")
-                    sets, unset = op.get("set", {}), op.get("unset", [])
-                    merged = {**e["props"], **sets}
-                    for k in unset:
-                        merged.pop(k, None)
-                    errs = check_props(schema, e["type"], merged, eid)
-                    gone = removed_states(e["props"], merged)
-                    for edge in g.in_edges(eid) if gone else []:
-                        for s in edge_states(edge["props"]):
-                            if s in gone:
-                                errs.append(f"{eid}: cannot remove state {s!r}: "
-                                            f"{edge_label(edge['from'], edge['rel'], edge['to'])} still uses it "
-                                            "(re-link or unlink it first)")
-                    if errs:
-                        raise OntologyError("; ".join(errs))
-                    rec = {"op": "update", "id": eid, "set": sets, "unset": unset, "ts": ts}
-                    results.append({"updated": eid})
-                elif kind == "remove":
-                    eid = field(op, "id")
-                    if eid not in g.entities:
-                        raise OntologyError(f"{eid}: not found")
-                    rec = {"op": "remove", "id": eid, "ts": ts}
-                    touched = retarget_questions(questions, eid, None)
-                    questions_touched |= bool(touched)
-                    results.append({"removed": eid, "edges_removed": len(g.touching(eid)),
-                                    "questions_updated": touched})
-                elif kind == "link":
-                    src, rel, dst = field(op, "from"), field(op, "rel"), field(op, "to")
-                    props = op.get("props", {})
-                    key = (src, rel, dst)
-                    exists = key in g.edges
-                    errs = check_link(schema, g, src, rel, dst, new=not exists, props=props)
-                    if errs:
-                        raise OntologyError("; ".join(errs))
-                    if exists and g.edges[key]["props"] == props:
-                        results.append({"exists": edge_label(*key)})
-                        continue
-                    rec = {"op": "link", "from": src, "rel": rel, "to": dst, "props": props, "ts": ts}
-                    results.append({"updated" if exists else "linked": edge_label(*key)})
-                elif kind == "unlink":
-                    key = (field(op, "from"), field(op, "rel"), field(op, "to"))
-                    if key not in g.edges:
-                        raise OntologyError(f"{edge_label(*key)}: no such relation")
-                    rec = {"op": "unlink", "from": key[0], "rel": key[1], "to": key[2], "ts": ts}
-                    results.append({"unlinked": edge_label(*key)})
-                elif kind == "rename":
-                    old, new = field(op, "id"), field(op, "to")
-                    e = g.entities.get(old)
-                    if e is None:
-                        raise OntologyError(f"{old}: not found")
-                    if new in g.entities:
-                        raise OntologyError(f"{new}: already exists")
-                    check_prefix(schema, e["type"], new)
-                    rec = {"op": "rename", "id": old, "to": new, "ts": ts}
-                    touched = retarget_questions(questions, old, new)
-                    questions_touched |= bool(touched)
-                    results.append({"renamed": old, "to": new, "edges_rewritten": len(g.touching(old)),
-                                    "questions_updated": touched})
-                else:  # merge; op_shape_errors admits nothing else
-                    dup, keep = field(op, "from"), field(op, "into")
-                    recs, result = merge_records(schema, g, dup, keep, ts, force=op.get("force", False))
-                    touched = retarget_questions(questions, dup, keep)
-                    questions_touched |= bool(touched)
-                    results.append({**result, "questions_updated": touched})
+                recs, result = _apply_op(schema, g, questions, op, ts)
             except OntologyError as e:
                 errors.append(f"{where}: {e}")
                 continue
-            for r in (recs if recs is not None else [rec]):
+            results.append(result)
+            questions_touched |= bool(result.get("questions_updated"))
+            for r in recs:
                 g.replay(r)
                 records.append(r)
         if errors:
@@ -956,19 +1082,10 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
 
 # ---------------------------------------------------------------- competency questions
 
-def normalize_question(q, n: int) -> tuple[dict | None, list[str]]:
-    """One competency question as {n, question, answered_by, status, expected}. A plain
-    string is an open question; an object's status defaults to "answered" when answered_by
-    is set. Returns (None, errors) for an entry too malformed to use."""
-    where = f"schema: competency_questions[{n}]"
-    if isinstance(q, str):
-        return {"n": n, "question": q, "answered_by": [], "status": None, "expected": None}, []
-    if not isinstance(q, dict):
-        return None, [f"{where} must be a string or an object, got {json_type(q)}"]
-    question, answered_by, q_status = q.get("question"), q.get("answered_by", []), q.get("status")
-    expected = q.get("expected")
-    if not isinstance(question, str) or not question.strip():
-        return None, [f"{where}: 'question' must be a non-empty string"]
+def _question_optional_fields(q: dict, where: str) -> tuple[list, str | None, str | None, list[str]]:
+    """A question object's answered_by, status and expected, each reset to its empty value
+    (with an error) when malformed."""
+    answered_by, q_status, expected = q.get("answered_by", []), q.get("status"), q.get("expected")
     errors = []
     if not isinstance(answered_by, list) or not all(isinstance(x, str) and x for x in answered_by):
         errors.append(f"{where}: 'answered_by' must be an array of entity ids")
@@ -979,6 +1096,22 @@ def normalize_question(q, n: int) -> tuple[dict | None, list[str]]:
     if expected is not None and not isinstance(expected, str):
         errors.append(f"{where}: 'expected' must be a string, got {json_type(expected)}")
         expected = None
+    return answered_by, q_status, expected, errors
+
+
+def normalize_question(q, n: int) -> tuple[dict | None, list[str]]:
+    """One competency question as {n, question, answered_by, status, expected}. A plain
+    string is an open question; an object's status defaults to "answered" when answered_by
+    is set. Returns (None, errors) for an entry too malformed to use."""
+    where = f"schema: competency_questions[{n}]"
+    if isinstance(q, str):
+        return {"n": n, "question": q, "answered_by": [], "status": None, "expected": None}, []
+    if not isinstance(q, dict):
+        return None, [f"{where} must be a string or an object, got {json_type(q)}"]
+    question = q.get("question")
+    if not isinstance(question, str) or not question.strip():
+        return None, [f"{where}: 'question' must be a non-empty string"]
+    answered_by, q_status, expected, errors = _question_optional_fields(q, where)
     if q_status is None and answered_by:
         q_status = "answered"
     return {"n": n, "question": question, "answered_by": answered_by, "status": q_status,
@@ -1026,6 +1159,85 @@ def questions_list(store: Store) -> list[dict]:
     return out
 
 
+def _writable_questions(raw: dict, n: int | None) -> list:
+    """schema.json's competency_questions list, checking that question `n` (if given) exists."""
+    questions = raw.get("competency_questions")
+    if questions is None:
+        questions = []
+    if not isinstance(questions, list):
+        raise OntologyError("schema: 'competency_questions' must be an array")
+    if n is not None and not 1 <= n <= len(questions):
+        raise OntologyError(f"no question {n} (there are {len(questions)}; see `questions list`)")
+    return questions
+
+
+def _remove_question(store: Store, raw: dict, questions: list, n: int | None) -> dict:
+    if n is None:
+        raise UsageError("removing a question needs its number")
+    old = questions.pop(n - 1)
+    raw["competency_questions"] = questions
+    store.write_schema(raw)
+    label = old if isinstance(old, str) else old.get("question") if isinstance(old, dict) else old
+    return {"removed": n, "question": label}
+
+
+def _question_to_edit(questions: list, n: int | None, text: str | None) -> dict:
+    """The question object to write: a new one from `text` (n is None), or a copy of
+    question `n` with `text` as its new wording when given."""
+    if n is None:
+        if text is None or not text.strip():
+            raise OntologyError("--text must be a non-empty question")
+        return {"question": text}
+    current = questions[n - 1]
+    if isinstance(current, str):
+        q = {"question": current}  # a plain string is upgraded to an object
+    elif isinstance(current, dict):
+        q = dict(current)
+    else:
+        raise OntologyError(f"question {n} is a {json_type(current)}, not a question; remove it")
+    if text is not None:
+        if not text.strip():
+            raise OntologyError("--text must be a non-empty question")
+        q["question"] = text
+    return q
+
+
+def _set_question_fields(store: Store, q: dict, answered_by: str | None, expected: str | None,
+                         new_status: str | None) -> None:
+    if answered_by is not None:
+        ids = split_ids(answered_by)
+        missing = [eid for eid in ids if eid not in store.load().entities]
+        if missing:
+            raise OntologyError(f"--answered-by names ids that do not exist: {', '.join(missing)}")
+        if ids:
+            q["answered_by"] = ids
+        else:
+            q.pop("answered_by", None)
+    if expected is not None:
+        if expected.strip():
+            q["expected"] = expected
+        else:
+            q.pop("expected", None)
+    if new_status == "open":
+        q.pop("status", None)
+    elif new_status is not None:
+        q["status"] = new_status
+
+
+def _checked_question(q: dict, n: int, new_status: str | None) -> dict:
+    """The normalized entry for the edited question `q`, refusing one that is malformed or
+    whose status contradicts its answered_by."""
+    entry, errs = normalize_question(q, n)
+    if errs or entry is None:
+        raise OntologyError("; ".join(errs))
+    if q.get("status") == "answered" and not entry["answered_by"]:
+        raise OntologyError("an answered question needs --answered-by (or pass --status open)")
+    if new_status == "open" and entry["answered_by"]:
+        raise OntologyError("a question with answered_by counts as answered; "
+                            "pass --answered-by \"\" as well to reopen it")
+    return entry
+
+
 def questions_write(store: Store, n: int | None, text: str | None, answered_by: str | None,
                     expected: str | None, new_status: str | None, remove: bool = False) -> dict:
     """Add (n is None), update, or remove one competency question in schema.json.
@@ -1033,63 +1245,12 @@ def questions_write(store: Store, n: int | None, text: str | None, answered_by: 
     expected "" does. status "open" clears the status."""
     with store.lock():
         raw = store.raw_schema()
-        questions = raw.get("competency_questions")
-        if questions is None:
-            questions = []
-        if not isinstance(questions, list):
-            raise OntologyError("schema: 'competency_questions' must be an array")
-        if n is not None and not 1 <= n <= len(questions):
-            raise OntologyError(f"no question {n} (there are {len(questions)}; see `questions list`)")
+        questions = _writable_questions(raw, n)
         if remove:
-            if n is None:
-                raise UsageError("removing a question needs its number")
-            old = questions.pop(n - 1)
-            raw["competency_questions"] = questions
-            store.write_schema(raw)
-            label = old if isinstance(old, str) else old.get("question") if isinstance(old, dict) else old
-            return {"removed": n, "question": label}
-        if n is None:
-            if text is None or not text.strip():
-                raise OntologyError("--text must be a non-empty question")
-            q: dict = {"question": text}
-        else:
-            current = questions[n - 1]
-            if isinstance(current, str):
-                q = {"question": current}  # a plain string is upgraded to an object
-            elif isinstance(current, dict):
-                q = dict(current)
-            else:
-                raise OntologyError(f"question {n} is a {json_type(current)}, not a question; remove it")
-            if text is not None:
-                if not text.strip():
-                    raise OntologyError("--text must be a non-empty question")
-                q["question"] = text
-        if answered_by is not None:
-            ids = split_ids(answered_by)
-            missing = [eid for eid in ids if eid not in store.load().entities]
-            if missing:
-                raise OntologyError(f"--answered-by names ids that do not exist: {', '.join(missing)}")
-            if ids:
-                q["answered_by"] = ids
-            else:
-                q.pop("answered_by", None)
-        if expected is not None:
-            if expected.strip():
-                q["expected"] = expected
-            else:
-                q.pop("expected", None)
-        if new_status == "open":
-            q.pop("status", None)
-        elif new_status is not None:
-            q["status"] = new_status
-        entry, errs = normalize_question(q, n or len(questions) + 1)
-        if errs or entry is None:
-            raise OntologyError("; ".join(errs))
-        if q.get("status") == "answered" and not entry["answered_by"]:
-            raise OntologyError("an answered question needs --answered-by (or pass --status open)")
-        if new_status == "open" and entry["answered_by"]:
-            raise OntologyError("a question with answered_by counts as answered; "
-                                "pass --answered-by \"\" as well to reopen it")
+            return _remove_question(store, raw, questions, n)
+        q = _question_to_edit(questions, n, text)
+        _set_question_fields(store, q, answered_by, expected, new_status)
+        entry = _checked_question(q, n or len(questions) + 1, new_status)
         if n is None:
             questions.append(q)
         else:
@@ -1105,7 +1266,9 @@ def question_marker(q: dict) -> str:
     return "[answered]" if q["answered_by"] else "[open]"
 
 
-def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[list[str], list[str]]:
+def _question_findings(g: Graph, questions: list[dict]) -> tuple[list[str], list[str]]:
+    """Each competency question on its own: dangling answered_by ids, open questions, and
+    answered questions with no expected answer."""
     errors, warnings = [], []
     for q in questions:
         for eid in q["answered_by"]:
@@ -1117,6 +1280,12 @@ def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[li
         elif q["status"] == "answered" and not q["expected"]:
             warnings.append(f"competency question {q['question']!r} is answered but has no expected answer "
                             f"(`questions update --n {q['n']} --expected \"...\"`)")
+    return errors, warnings
+
+
+def _orphan_findings(schema: dict, g: Graph) -> list[str]:
+    """Capabilities in no Area and Rules that constrain nothing, when the schema has them."""
+    warnings = []
     types = schema["types"]
     if "Capability" in types and "part_of" in schema["relations"]:
         for eid, e in sorted(g.entities.items()):
@@ -1126,14 +1295,20 @@ def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[li
         for eid, e in sorted(g.entities.items()):
             if e["type"] == "Rule" and not g.out_edges(eid, "constrains"):
                 warnings.append(f"{eid}: Rule constrains nothing")
+    return warnings
+
+
+def _uncovered_findings(g: Graph, questions: list[dict]) -> list[str]:
+    """Concept/Capability/Rule entities no competency question reaches within one hop."""
     answered = {eid for q in questions for eid in q["answered_by"] if eid in g.entities}
     covered_types = ("Concept", "Capability", "Rule")
     candidates = sorted(eid for eid, e in g.entities.items() if e["type"] in covered_types)
     if not answered:
         if candidates and questions:
-            warnings.append(f"no competency question has answered_by, so coverage of {len(candidates)} "
-                            "Concept/Capability/Rule entities is unchecked")
-        return errors, warnings
+            return [f"no competency question has answered_by, so coverage of {len(candidates)} "
+                    "Concept/Capability/Rule entities is unchecked"]
+        return []
+    warnings = []
     for eid in candidates:
         if eid in answered:
             continue
@@ -1141,6 +1316,13 @@ def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[li
         if not near & answered:
             warnings.append(f"{eid}: not covered by any competency question "
                             "(not in an answered_by, nor one hop from an entity that is)")
+    return warnings
+
+
+def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[list[str], list[str]]:
+    errors, warnings = _question_findings(g, questions)
+    warnings += _orphan_findings(schema, g)
+    warnings += _uncovered_findings(g, questions)
     return errors, warnings
 
 
@@ -1148,6 +1330,28 @@ def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[li
 
 def norm_term(value) -> str | None:
     return value.strip().lower() if isinstance(value, str) and value.strip() else None
+
+
+def _entity_terms(e: dict, props: set[str]) -> list[str]:
+    """The normalized, de-duplicated names and aliases of one entity, in NAME_PROPS order,
+    from the name properties its type declares."""
+    terms: list[str] = []
+    for key in NAME_PROPS:
+        if key not in props:
+            continue
+        v = e["props"].get(key)
+        for t in ([v] if isinstance(v, str) else v if isinstance(v, list) else []):
+            n = norm_term(t)
+            if n and n not in terms:
+                terms.append(n)
+    return terms
+
+
+def _avoided_terms(e: dict, props: set[str]) -> list[str]:
+    """The normalized terms in one entity's `avoid` list, when its type declares one."""
+    if "avoid" not in props or not isinstance(e["props"].get("avoid"), list):
+        return []
+    return [n for n in (norm_term(t) for t in e["props"]["avoid"]) if n]
 
 
 def vocabulary_findings(schema: dict, g: Graph) -> list[str]:
@@ -1165,22 +1369,9 @@ def vocabulary_findings(schema: dict, g: Graph) -> list[str]:
         props = declares(e["type"])
         if not props & {"aliases", "avoid"}:
             continue
-        terms: list[str] = []
-        for key in NAME_PROPS:
-            if key not in props:
-                continue
-            v = e["props"].get(key)
-            for t in ([v] if isinstance(v, str) else v if isinstance(v, list) else []):
-                n = norm_term(t)
-                if n and n not in terms:
-                    terms.append(n)
-        for n in terms:
+        for n in _entity_terms(e, props):
             named.setdefault(n, []).append(eid)
-        if "avoid" in props and isinstance(e["props"].get("avoid"), list):
-            for t in e["props"]["avoid"]:
-                n = norm_term(t)
-                if n:
-                    avoided.append((n, eid))
+        avoided += [(n, eid) for n in _avoided_terms(e, props)]
     warnings = []
     for term, ids in sorted(named.items()):
         if len(ids) > 1:
@@ -1328,9 +1519,8 @@ def acyclic_violations(g: Graph, rel: str) -> list[str]:
     return errors
 
 
-def validate_all(store: Store) -> tuple[list[str], list[str]]:
-    schema = store.schema()
-    g = store.load()
+def _schema_type_errors(schema: dict) -> list[str]:
+    """Each type, and each of its property definitions, is an object with a known type."""
     errors: list[str] = []
     for t, tdef in schema["types"].items():
         if not isinstance(tdef, dict):
@@ -1345,27 +1535,42 @@ def validate_all(store: Store) -> tuple[list[str], list[str]]:
                 errors.append(f"schema: {t}.{p} must be an object, got {json_type(pdef)}")
             elif pdef.get("type") and pdef["type"] not in TYPE_CHECKS:
                 errors.append(f"schema: {t}.{p} has unknown type '{pdef['type']}'")
+    return errors
+
+
+def _schema_relation_errors(schema: dict, r: str, rdef: dict) -> list[str]:
+    """One relation names a known cardinality and known types, and its link property
+    definitions are objects with a known type."""
+    errors: list[str] = []
+    if rdef.get("cardinality", "many_to_many") not in CARDINALITIES:
+        errors.append(f"schema: relation '{r}' has unknown cardinality '{rdef.get('cardinality')}'")
+    for side in ("from", "to"):
+        for t in rdef.get(side, ["*"]):
+            if t != "*" and t not in schema["types"]:
+                errors.append(f"schema: relation '{r}' names unknown type '{t}' in '{side}'")
+    lprops = rdef.get("properties", {})
+    if not isinstance(lprops, dict):
+        errors.append(f"schema: relation '{r}' properties must be an object")
+        return errors
+    for p, pdef in lprops.items():
+        if not isinstance(pdef, dict):
+            errors.append(f"schema: relation '{r}' property '{p}' must be an object")
+        elif pdef.get("type") and pdef["type"] not in TYPE_CHECKS:
+            errors.append(f"schema: relation '{r}' property '{p}' has unknown type '{pdef['type']}'")
+    return errors
+
+
+def validate_all(store: Store) -> tuple[list[str], list[str]]:
+    schema = store.schema()
+    g = store.load()
+    errors = _schema_type_errors(schema)
     questions, cq_errors = parse_questions(schema)
     errors += cq_errors
     allow = schema.get("text_lint_allow")
     if allow is not None and not (isinstance(allow, list) and all(isinstance(a, str) for a in allow)):
         errors.append("schema: 'text_lint_allow' must be an array of strings")
     for r, rdef in schema["relations"].items():
-        if rdef.get("cardinality", "many_to_many") not in CARDINALITIES:
-            errors.append(f"schema: relation '{r}' has unknown cardinality '{rdef.get('cardinality')}'")
-        for side in ("from", "to"):
-            for t in rdef.get(side, ["*"]):
-                if t != "*" and t not in schema["types"]:
-                    errors.append(f"schema: relation '{r}' names unknown type '{t}' in '{side}'")
-        lprops = rdef.get("properties", {})
-        if not isinstance(lprops, dict):
-            errors.append(f"schema: relation '{r}' properties must be an object")
-            continue
-        for p, pdef in lprops.items():
-            if not isinstance(pdef, dict):
-                errors.append(f"schema: relation '{r}' property '{p}' must be an object")
-            elif pdef.get("type") and pdef["type"] not in TYPE_CHECKS:
-                errors.append(f"schema: relation '{r}' property '{p}' has unknown type '{pdef['type']}'")
+        errors.extend(_schema_relation_errors(schema, r, rdef))
     for eid, e in sorted(g.entities.items()):
         errors.extend(check_props(schema, e["type"], e["props"], eid))
     for key in sorted(g.edges):
@@ -1411,6 +1616,21 @@ def brief(e: dict) -> dict:
     return out
 
 
+def _text_values(v) -> list[str]:
+    """The strings a property value holds for text search: itself, or a list's strings."""
+    if isinstance(v, str):
+        return [v]
+    if isinstance(v, list):
+        return [x for x in v if isinstance(x, str)]
+    return []
+
+
+def _first_match(e: dict, needle: str) -> str | None:
+    """The first field that matches: the id, then each property in stored order."""
+    fields = [("id", [e["id"]])] + [(k, _text_values(v)) for k, v in e["props"].items()]
+    return next((k for k, vals in fields if any(needle in x.lower() for x in vals)), None)
+
+
 def find(store: Store, etype, where, text) -> list[dict]:
     g = store.load()
     needle = text.lower() if text else None
@@ -1422,11 +1642,7 @@ def find(store: Store, etype, where, text) -> list[dict]:
             continue
         matched = None
         if needle:
-            # The first field that matches: the id, then each property in stored order.
-            fields = [("id", [e["id"]])] + [
-                (k, [v] if isinstance(v, str) else [x for x in v if isinstance(x, str)] if isinstance(v, list) else [])
-                for k, v in e["props"].items()]
-            matched = next((k for k, vals in fields if any(needle in x.lower() for x in vals)), None)
+            matched = _first_match(e, needle)
             if matched is None:
                 continue
         hits.append({**brief(e), "matched": matched} if needle else brief(e))
@@ -1478,6 +1694,28 @@ def is_a_ancestors(g: Graph, starts: list[str], skip: set[str]) -> list[str]:
     return out
 
 
+def _rule_concepts(g: Graph, eid: str) -> list[str]:
+    """The concepts an entity changes or reads, by relation in RULE_CONCEPT_RELS order."""
+    concepts: list[str] = []
+    for rel in RULE_CONCEPT_RELS:
+        concepts += [e["to"] for e in sorted(g.out_edges(eid, rel), key=lambda e: e["to"]) if e["to"] not in concepts]
+    return concepts
+
+
+def _part_of_chain(g: Graph, eid: str) -> list[str]:
+    """The entity's part_of area, that area's, and so on (first parent by id; stops at a cycle)."""
+    chain: list[str] = []
+    seen, cur = {eid}, eid
+    while True:
+        parents = sorted(e["to"] for e in g.out_edges(cur, "part_of"))
+        if not parents or parents[0] in seen:
+            break
+        cur = parents[0]
+        seen.add(cur)
+        chain.append(cur)
+    return chain
+
+
 def rules_for(store: Store, eid: str) -> list[dict]:
     """Every rule that applies to an entity: rules that constrain it directly or one of its
     is_a ancestors, rules on the concepts it changes or reads and on their is_a ancestors,
@@ -1490,19 +1728,10 @@ def rules_for(store: Store, eid: str) -> list[dict]:
         raise OntologyError(f"{eid}: not found")
     vias: list[tuple[str, str]] = [(eid, "direct")]
     vias += [(a, a) for a in is_a_ancestors(g, [eid], set())]
-    concepts: list[str] = []
-    for rel in RULE_CONCEPT_RELS:
-        concepts += [e["to"] for e in sorted(g.out_edges(eid, rel), key=lambda e: e["to"]) if e["to"] not in concepts]
+    concepts = _rule_concepts(g, eid)
     vias += [(c, c) for c in concepts]
     vias += [(a, a) for a in is_a_ancestors(g, concepts, {eid})]
-    seen, cur = {eid}, eid
-    while True:
-        parents = sorted(e["to"] for e in g.out_edges(cur, "part_of"))
-        if not parents or parents[0] in seen:
-            break
-        cur = parents[0]
-        seen.add(cur)
-        vias.append((cur, cur))
+    vias += [(a, a) for a in _part_of_chain(g, eid)]
     out, listed = [], set()
     for target, via in vias:
         for edge in sorted(g.in_edges(target, "constrains"), key=lambda e: e["from"]):
@@ -1545,30 +1774,23 @@ def shortest_path(store: Store, src: str, dst: str, max_depth: int) -> list[dict
     return list(reversed(hops))
 
 
-def summary_text(store: Store, limit: int) -> str:
-    schema = store.schema()
-    g = store.load()
-    counts: dict[str, int] = {}
-    for e in g.entities.values():
-        counts[e["type"]] = counts.get(e["type"], 0) + 1
-    lines = [f"# Ontology: {store.repo_root.name}", "",
-             f"{len(g.entities)} entities, {len(g.edges)} relations. Store: {store.dir}", ""]
-    questions, _ = parse_questions(schema)
-    if questions:
-        lines.append("## Questions this map answers")
-        for q in questions:
-            ids = f" ({', '.join(q['answered_by'])})" if q["answered_by"] and q["status"] != "out_of_scope" else ""
-            lines.append(f"- {question_marker(q)} {q['question']}{ids}")
-            if q["expected"]:
-                lines.append(f"  Expected: {q['expected']}")
-        lines.append("")
-    if not g.entities:
-        lines.append("The graph is empty. Run the setup wizard to seed it.")
-        return "\n".join(lines)
-    lines.append("## Entities by type")
-    for t in sorted(counts, key=lambda t: (-counts[t], t)):
-        desc = schema["types"].get(t, {}).get("description", "")
-        lines.append(f"- {t}: {counts[t]}" + (f" ({desc})" if desc else ""))
+def _summary_question_lines(questions: list[dict]) -> list[str]:
+    """The "Questions this map answers" section, or nothing when there are none."""
+    if not questions:
+        return []
+    lines = ["## Questions this map answers"]
+    for q in questions:
+        ids = f" ({', '.join(q['answered_by'])})" if q["answered_by"] and q["status"] != "out_of_scope" else ""
+        lines.append(f"- {question_marker(q)} {q['question']}{ids}")
+        if q["expected"]:
+            lines.append(f"  Expected: {q['expected']}")
+    lines.append("")
+    return lines
+
+
+def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
+    """A section listing up to `limit` entities for each summary_types entry that has any."""
+    lines: list[str] = []
     for t in schema.get("summary_types", []):
         items = sorted((e for e in g.entities.values() if e["type"] == t), key=lambda e: e["id"])
         if not items:
@@ -1580,6 +1802,27 @@ def summary_text(store: Store, limit: int) -> str:
             lines.append(f"- `{b['id']}` {b['label']}" + (f": {b['summary']}" if b.get("summary") else ""))
         if len(items) > limit:
             lines.append(f"- … {len(items) - limit} more (`find --type {t}`)")
+    return lines
+
+
+def summary_text(store: Store, limit: int) -> str:
+    schema = store.schema()
+    g = store.load()
+    counts: dict[str, int] = {}
+    for e in g.entities.values():
+        counts[e["type"]] = counts.get(e["type"], 0) + 1
+    lines = [f"# Ontology: {store.repo_root.name}", "",
+             f"{len(g.entities)} entities, {len(g.edges)} relations. Store: {store.dir}", ""]
+    questions, _ = parse_questions(schema)
+    lines += _summary_question_lines(questions)
+    if not g.entities:
+        lines.append("The graph is empty. Run the setup wizard to seed it.")
+        return "\n".join(lines)
+    lines.append("## Entities by type")
+    for t in sorted(counts, key=lambda t: (-counts[t], t)):
+        desc = schema["types"].get(t, {}).get("description", "")
+        lines.append(f"- {t}: {counts[t]}" + (f" ({desc})" if desc else ""))
+    lines += _summary_type_lines(schema, g, limit)
     return "\n".join(lines)
 
 
@@ -1615,6 +1858,88 @@ def init(store: Store, template: str, shared: bool, force: bool) -> dict:
             "schema_backup": backed_up}
 
 
+def _upgrade_template(name) -> dict | None:
+    """The parsed template a store's schema.json names, or None when there is no usable one."""
+    tpl = None
+    if isinstance(name, str) and name and name != "empty":
+        try:
+            tpl = json.loads(template_path(name).read_text(encoding="utf-8"))
+        except (UsageError, json.JSONDecodeError):
+            tpl = None
+    return tpl if isinstance(tpl, dict) else None
+
+
+def _add_type_properties(cur, tdef) -> list[str]:
+    """Add the template's properties an existing type lacks; returns their names."""
+    if not isinstance(cur, dict) or not isinstance(tdef, dict):
+        return []
+    cur_props = cur.setdefault("properties", {})
+    if not isinstance(cur_props, dict):
+        return []
+    new: list[str] = []
+    for p, pdef in (tdef.get("properties") or {}).items():
+        if p not in cur_props:
+            cur_props[p] = copy.deepcopy(pdef)
+            new.append(p)
+    return new
+
+
+def _add_template_types(types: dict, tpl: dict, skip: set[str], added: dict) -> None:
+    for t, tdef in (tpl.get("types") or {}).items():
+        if t in skip:
+            continue
+        if t not in types:
+            types[t] = copy.deepcopy(tdef)
+            added["types"].append(t)
+            continue
+        new = _add_type_properties(types[t], tdef)
+        if new:
+            added["properties"][t] = new
+
+
+def _add_relation_link_props(r: str, cur, rdef) -> list[str]:
+    """Add the template's link properties an existing relation lacks; returns their names."""
+    if not isinstance(cur, dict) or not isinstance(rdef, dict) or not rdef.get("properties"):
+        return []
+    # A relation with no `properties` key falls back to LEGACY_LINK_PROPS; adding the
+    # key would close it, so start from what it accepts today.
+    # A legacy relation that accepts nothing stays closed.
+    cur_props = cur.get("properties") if "properties" in cur else copy.deepcopy(relation_props(r, cur))
+    if not isinstance(cur_props, dict) or ("properties" not in cur and not cur_props):
+        return []
+    missing = [p for p in rdef["properties"] if p not in cur_props]
+    if missing:
+        for p in missing:
+            cur_props[p] = copy.deepcopy(rdef["properties"][p])
+        cur["properties"] = cur_props
+    return missing
+
+
+def _add_template_relations(relations: dict, tpl: dict, skip: set[str], added: dict) -> None:
+    for r, rdef in (tpl.get("relations") or {}).items():
+        if r in skip:
+            continue
+        if r not in relations:
+            relations[r] = copy.deepcopy(rdef)
+            added["relations"].append(r)
+            continue
+        missing = _add_relation_link_props(r, relations[r], rdef)
+        if missing:
+            added["relation_properties"][r] = missing
+
+
+def _add_template_summary_types(raw: dict, tpl: dict, skip: set[str], added: dict) -> None:
+    summary = raw.get("summary_types")
+    if isinstance(tpl.get("summary_types"), list) and (summary is None or isinstance(summary, list)):
+        summary = list(summary or [])
+        for t in tpl["summary_types"]:
+            if t not in summary and t not in skip:
+                summary.append(t)
+                added["summary_types"].append(t)
+        if added["summary_types"]:
+            raw["summary_types"] = summary
+
+
 def upgrade_schema(store: Store, apply: bool, exclude: list[str] | None = None) -> dict:
     """Add what the store's template now declares and its schema.json lacks: types,
     properties of existing types, relations, link properties of existing relations, and
@@ -1627,65 +1952,15 @@ def upgrade_schema(store: Store, apply: bool, exclude: list[str] | None = None) 
     with store.lock():
         raw = store.raw_schema()
         name = raw.get("template")
-        tpl = None
-        if isinstance(name, str) and name and name != "empty":
-            try:
-                tpl = json.loads(template_path(name).read_text(encoding="utf-8"))
-            except (UsageError, json.JSONDecodeError):
-                tpl = None
-        if not isinstance(tpl, dict):
+        tpl = _upgrade_template(name)
+        if tpl is None:
             return {"template": name, "added": added, "applied": False,
                     "note": "no known template to upgrade from; nothing to do"}
         types = raw.setdefault("types", {})
         relations = raw.setdefault("relations", {})
-        for t, tdef in (tpl.get("types") or {}).items():
-            if t in skip:
-                continue
-            if t not in types:
-                types[t] = copy.deepcopy(tdef)
-                added["types"].append(t)
-                continue
-            cur = types[t]
-            if not isinstance(cur, dict) or not isinstance(tdef, dict):
-                continue
-            cur_props = cur.setdefault("properties", {})
-            if not isinstance(cur_props, dict):
-                continue
-            for p, pdef in (tdef.get("properties") or {}).items():
-                if p not in cur_props:
-                    cur_props[p] = copy.deepcopy(pdef)
-                    added["properties"].setdefault(t, []).append(p)
-        for r, rdef in (tpl.get("relations") or {}).items():
-            if r in skip:
-                continue
-            if r not in relations:
-                relations[r] = copy.deepcopy(rdef)
-                added["relations"].append(r)
-                continue
-            cur = relations[r]
-            if not isinstance(cur, dict) or not isinstance(rdef, dict) or not rdef.get("properties"):
-                continue
-            # A relation with no `properties` key falls back to LEGACY_LINK_PROPS; adding the
-            # key would close it, so start from what it accepts today.
-            # A legacy relation that accepts nothing stays closed.
-            cur_props = cur.get("properties") if "properties" in cur else copy.deepcopy(relation_props(r, cur))
-            if not isinstance(cur_props, dict) or ("properties" not in cur and not cur_props):
-                continue
-            missing = [p for p in rdef["properties"] if p not in cur_props]
-            if missing:
-                for p in missing:
-                    cur_props[p] = copy.deepcopy(rdef["properties"][p])
-                cur["properties"] = cur_props
-                added["relation_properties"][r] = missing
-        summary = raw.get("summary_types")
-        if isinstance(tpl.get("summary_types"), list) and (summary is None or isinstance(summary, list)):
-            summary = list(summary or [])
-            for t in tpl["summary_types"]:
-                if t not in summary and t not in skip:
-                    summary.append(t)
-                    added["summary_types"].append(t)
-            if added["summary_types"]:
-                raw["summary_types"] = summary
+        _add_template_types(types, tpl, skip, added)
+        _add_template_relations(relations, tpl, skip, added)
+        _add_template_summary_types(raw, tpl, skip, added)
         changed = any(added.values())
         if not apply or not changed:
             return {"template": name, "added": added, "applied": False}
@@ -1882,6 +2157,66 @@ def read_ops(path: str) -> list:
     return ops
 
 
+def _cmd_types(store: Store, args: argparse.Namespace) -> dict:
+    schema = store.schema()
+    return {"types": schema["types"], "relations": schema["relations"]}
+
+
+def _cmd_update(store: Store, args: argparse.Namespace) -> dict:
+    op = {"op": "update", "id": args.id, "set": parse_json(args.set, "--set"),
+          "unset": [k for k in args.unset.split(",") if k]}
+    return apply_ops(store, [op])
+
+
+def _cmd_path(store: Store, args: argparse.Namespace) -> list[dict]:
+    hops = shortest_path(store, args.src, args.dst, args.max_depth)
+    if hops is None:
+        raise OntologyError(f"no path from {args.src} to {args.dst} within {args.max_depth} hops")
+    return hops
+
+
+def _cmd_questions(store: Store, args: argparse.Namespace) -> dict | list[dict]:
+    if args.qcmd == "list":
+        return questions_list(store)
+    if args.qcmd == "remove":
+        return questions_write(store, args.n, None, None, None, None, remove=True)
+    return questions_write(store, getattr(args, "n", None), args.text, args.answered_by,
+                           args.expected, args.status)
+
+
+# Each command's handler returns the value `run` prints. `summary` (plain text) and
+# `validate` (sets the exit code) are handled in `run` itself.
+_COMMANDS = {
+    "init": lambda store, args: init(store, args.template, args.shared, args.force),
+    "status": lambda store, args: status(store),
+    "types": _cmd_types,
+    "add": lambda store, args: apply_ops(store, [{"op": "add", "type": args.type, "id": args.id,
+                                                  "props": parse_json(args.props, "--props")}]),
+    "update": _cmd_update,
+    "remove": lambda store, args: apply_ops(store, [{"op": "remove", "id": args.id}]),
+    "link": lambda store, args: apply_ops(store, [{"op": "link", "from": args.src, "rel": args.rel,
+                                                   "to": args.dst,
+                                                   "props": parse_json(args.props, "--props")}]),
+    "unlink": lambda store, args: apply_ops(store, [{"op": "unlink", "from": args.src, "rel": args.rel,
+                                                     "to": args.dst}]),
+    "rename": lambda store, args: apply_ops(store, [{"op": "rename", "id": args.id, "to": args.new_id}]),
+    "merge": lambda store, args: apply_ops(store, [{"op": "merge", "from": args.src, "into": args.keep,
+                                                    "force": args.force}]),
+    "apply": lambda store, args: apply_ops(store, read_ops(args.file), args.dry_run),
+    "get": lambda store, args: entity_view(store.load(), args.id),
+    "find": lambda store, args: find(store, args.type, parse_json(args.where, "--where"), args.text),
+    "neighbors": lambda store, args: neighbors(store, args.id, args.rel, args.direction, args.depth),
+    "path": _cmd_path,
+    "rules": lambda store, args: rules_for(store, args.id),
+    "questions": _cmd_questions,
+    "upgrade-schema": lambda store, args: upgrade_schema(store, args.apply, split_ids(args.exclude)),
+    "compact": lambda store, args: compact(store),
+}
+
+# Query commands, which need an existing store (`store.require()`) before they run.
+_READ_COMMANDS = {"get", "find", "neighbors", "path", "rules"}
+
+
 def run(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
     one_line = bool(getattr(args, "compact", False))
@@ -1891,69 +2226,16 @@ def run(argv: list[str]) -> int:
 
     store = Store.locate(args.dir)
     c = args.cmd
-    if c == "init":
-        out(init(store, args.template, args.shared, args.force))
-    elif c == "status":
-        out(status(store))
-    elif c == "types":
-        schema = store.schema()
-        out({"types": schema["types"], "relations": schema["relations"]})
-    elif c == "summary":
+    if c == "summary":
         print(summary_text(store, args.limit))
-    elif c == "add":
-        out(apply_ops(store, [{"op": "add", "type": args.type, "id": args.id,
-                                "props": parse_json(args.props, "--props")}]))
-    elif c == "update":
-        op = {"op": "update", "id": args.id, "set": parse_json(args.set, "--set"),
-              "unset": [k for k in args.unset.split(",") if k]}
-        out(apply_ops(store, [op]))
-    elif c == "remove":
-        out(apply_ops(store, [{"op": "remove", "id": args.id}]))
-    elif c == "link":
-        out(apply_ops(store, [{"op": "link", "from": args.src, "rel": args.rel, "to": args.dst,
-                                "props": parse_json(args.props, "--props")}]))
-    elif c == "unlink":
-        out(apply_ops(store, [{"op": "unlink", "from": args.src, "rel": args.rel, "to": args.dst}]))
-    elif c == "rename":
-        out(apply_ops(store, [{"op": "rename", "id": args.id, "to": args.new_id}]))
-    elif c == "merge":
-        out(apply_ops(store, [{"op": "merge", "from": args.src, "into": args.keep, "force": args.force}]))
-    elif c == "apply":
-        out(apply_ops(store, read_ops(args.file), args.dry_run))
-    elif c == "get":
-        store.require()
-        out(entity_view(store.load(), args.id))
-    elif c == "find":
-        store.require()
-        out(find(store, args.type, parse_json(args.where, "--where"), args.text))
-    elif c == "neighbors":
-        store.require()
-        out(neighbors(store, args.id, args.rel, args.direction, args.depth))
-    elif c == "path":
-        store.require()
-        hops = shortest_path(store, args.src, args.dst, args.max_depth)
-        if hops is None:
-            raise OntologyError(f"no path from {args.src} to {args.dst} within {args.max_depth} hops")
-        out(hops)
-    elif c == "rules":
-        store.require()
-        out(rules_for(store, args.id))
-    elif c == "questions":
-        if args.qcmd == "list":
-            out(questions_list(store))
-        elif args.qcmd == "remove":
-            out(questions_write(store, args.n, None, None, None, None, remove=True))
-        else:
-            out(questions_write(store, getattr(args, "n", None), args.text, args.answered_by,
-                                 args.expected, args.status))
     elif c == "validate":
         errors, warnings = validate_all(store)
         out({"valid": not errors, "errors": errors, "warnings": warnings})
         return 1 if errors else 0
-    elif c == "upgrade-schema":
-        out(upgrade_schema(store, args.apply, split_ids(args.exclude)))
-    elif c == "compact":
-        out(compact(store))
+    elif c in _COMMANDS:
+        if c in _READ_COMMANDS:
+            store.require()
+        out(_COMMANDS[c](store, args))
     return 0
 
 
