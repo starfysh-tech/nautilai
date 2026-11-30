@@ -291,7 +291,7 @@ class _Lock:
     def __enter__(self):
         if fcntl is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.fh = open(self.path, "w")
+            self.fh = open(self.path, "w", encoding="utf-8")
             fcntl.flock(self.fh, fcntl.LOCK_EX)
         return self
 
@@ -2166,7 +2166,7 @@ def read_ops(path: str) -> list:
     return ops
 
 
-def _cmd_types(store: Store, args: argparse.Namespace) -> dict:
+def _cmd_types(store: Store, _args: argparse.Namespace) -> dict:
     schema = store.schema()
     return {"types": schema["types"], "relations": schema["relations"]}
 
