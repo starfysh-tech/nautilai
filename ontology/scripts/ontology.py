@@ -51,7 +51,7 @@ TYPE_CHECKS = {
 DEFAULT_FORBIDDEN = ["password", "secret", "token", "api_key", "private_key", "credential"]
 # Link properties for schemas written before relations declared their own. Used only
 # when a relation has no `properties` key at all; any other relation is closed.
-LEGACY_LINK_PROPS = {
+LEGACY_LINK_PROPS: dict[str, dict] = {
     "involves": {"step": {"type": "number"}},
     "changes": {"from_state": {}, "to_state": {}},
     "relates_to": {"kind": {"type": "string"}, "note": {"type": "string"}},
@@ -114,7 +114,8 @@ def json_type(value) -> str:
         return "boolean"
     if isinstance(value, (int, float)):
         return "number"
-    return {str: "string", list: "array", dict: "object"}.get(type(value), type(value).__name__)
+    names: dict[type, str] = {str: "string", list: "array", dict: "object"}
+    return names.get(type(value), type(value).__name__)
 
 
 def parse_json(text: str, what: str) -> dict:
@@ -400,10 +401,11 @@ class Graph:
             e["updated"] = r.get("ts", e.get("updated"))
             self.entities[new] = e
             moved = [self.pop_edge(key) for key in self.touching(old)]
-            for edge in moved:
-                if edge is not None:
-                    self.set_edge({**edge, "from": new if edge["from"] == old else edge["from"],
-                                   "to": new if edge["to"] == old else edge["to"]})
+            for moved_edge in moved:
+                if moved_edge is not None:
+                    self.set_edge({**moved_edge,
+                                   "from": new if moved_edge["from"] == old else moved_edge["from"],
+                                   "to": new if moved_edge["to"] == old else moved_edge["to"]})
         else:
             raise ValueError(f"unknown op {op!r}")
 
@@ -1536,8 +1538,8 @@ def shortest_path(store: Store, src: str, dst: str, max_depth: int) -> list[dict
     if dst not in prev:
         return None
     hops, cur = [], dst
-    while prev[cur] is not None:
-        before, edge, direction = prev[cur]
+    while (step := prev[cur]) is not None:
+        before, edge, direction = step
         hops.append({"from": edge["from"], "rel": edge["rel"], "to": edge["to"], "walked": direction})
         cur = before
     return list(reversed(hops))
