@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "ontology.py"
+TEMPLATE = SCRIPT.parent.parent / "templates" / "schema.application.json"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
 
@@ -72,6 +73,39 @@ def seed(repo):
     repo.ok("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order")
 
 
+def batch(*ops):
+    return "\n".join(json.dumps(o) for o in ops)
+
+
+def log_path(repo):
+    return repo.root / ".ontology/graph.jsonl"
+
+
+def schema_path(repo):
+    return repo.root / ".ontology/schema.json"
+
+
+def edit_schema(repo, fn):
+    path = schema_path(repo)
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    fn(schema)
+    path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+
+
+def records_in_log(repo):
+    """Every record in the log, with batch lines expanded."""
+    out = []
+    for line in log_path(repo).read_text().splitlines():
+        r = json.loads(line)
+        out += r["records"] if r["op"] == "batch" else [r]
+    return out
+
+
+def validate_out(repo):
+    r = repo.run("validate")
+    return r.returncode, json.loads(r.stdout)
+
+
 class RepoFixture:
     """Mixin: each test gets a throwaway repo. Combine with unittest.TestCase."""
     use_git = True
@@ -81,6 +115,30 @@ class RepoFixture:
 
     def tearDown(self):
         self.repo.cleanup()
+
+
+_seeded = None
+
+
+def tearDownModule():
+    if _seeded is not None:
+        _seeded.cleanup()
+
+
+class SeededFixture(RepoFixture):
+    """Mixin: each test gets a throwaway repo holding a copy of one seeded store.
+
+    The store holds no absolute paths, so seeding once per module and copying
+    `.ontology` into each fresh repo gives the same state as `seed` per test.
+    """
+
+    def setUp(self):
+        global _seeded
+        super().setUp()
+        if _seeded is None:
+            _seeded = Repo()
+            seed(_seeded)
+        shutil.copytree(_seeded.root / ".ontology", self.repo.root / ".ontology")
 
 
 class InitTests(RepoFixture, unittest.TestCase):
@@ -108,11 +166,7 @@ class InitTests(RepoFixture, unittest.TestCase):
         self.assertIn("application", self.repo.fails("init", "--template", "nope", code=2))
 
 
-class WriteValidationTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class WriteValidationTests(SeededFixture, unittest.TestCase):
     def test_readable_ids(self):
         ids = [e["id"] for e in self.repo.ok("find")]
         self.assertEqual(ids, ["area:checkout", "cap:place-order", "term:order"])
@@ -229,11 +283,7 @@ class BatchTests(RepoFixture, unittest.TestCase):
         self.assertEqual(self.repo.ok("status")["relations"], 1)
 
 
-class ReadTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class ReadTests(SeededFixture, unittest.TestCase):
     def test_find_text_and_where(self):
         self.assertEqual([e["id"] for e in self.repo.ok("find", "--text", "request to")], ["term:order"])
         self.assertEqual([e["id"] for e in self.repo.ok("find", "--where", '{"name":"Order"}')], ["term:order"])
@@ -257,10 +307,7 @@ class ReadTests(RepoFixture, unittest.TestCase):
         self.assertIn("3 entities, 2 relations", text)
 
     def test_validate_catches_schema_drift(self):
-        schema_path = self.repo.root / ".ontology/schema.json"
-        schema = json.loads(schema_path.read_text())
-        schema["types"]["Concept"]["required"].append("states")
-        schema_path.write_text(json.dumps(schema))
+        edit_schema(self.repo, lambda s: s["types"]["Concept"]["required"].append("states"))
         out = self.repo.run("validate")
         self.assertEqual(out.returncode, 1)
         self.assertIn("term:order", out.stdout)
@@ -283,12 +330,11 @@ class NoGitTests(RepoFixture, unittest.TestCase):
         self.assertEqual(self.repo.ok("status")["entities"], 3)
 
 
-class LegacyLogTests(RepoFixture, unittest.TestCase):
+class LegacyLogTests(SeededFixture, unittest.TestCase):
     def test_old_code_links_are_dropped_on_read(self):
-        seed(self.repo)
-        log = self.repo.root / ".ontology/graph.jsonl"
+        log = log_path(self.repo)
         # Rewrite the log the old way, one record per line, with code links on the first add.
-        records = [r for line in log.read_text().splitlines() for r in json.loads(line)["records"]]
+        records = records_in_log(self.repo)
         records[0]["entity"]["sources"] = ["src/api"]
         records[0]["entity"]["verified"] = {"fingerprint": "x"}
         log.write_text("".join(json.dumps(r) + "\n" for r in records))
@@ -298,15 +344,7 @@ class LegacyLogTests(RepoFixture, unittest.TestCase):
         self.assertNotIn("sources", log.read_text())
 
 
-def batch(*ops):
-    return "\n".join(json.dumps(o) for o in ops)
-
-
-class RenameTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class RenameTests(SeededFixture, unittest.TestCase):
     def test_edges_follow(self):
         out = self.repo.ok("rename", "--id", "term:order", "--to", "term:purchase")
         self.assertEqual(out["results"][0]["edges_rewritten"], 1)
@@ -338,7 +376,7 @@ class RenameTests(RepoFixture, unittest.TestCase):
         self.repo.ok("rename", "--id", "cap:place-order", "--to", "cap:buy")
         before = self.repo.ok("get", "--id", "cap:buy")
         self.repo.ok("compact")
-        self.assertNotIn('"rename"', (self.repo.root / ".ontology/graph.jsonl").read_text())
+        self.assertNotIn('"rename"', log_path(self.repo).read_text())
         after = self.repo.ok("get", "--id", "cap:buy")
         key = lambda e: json.dumps(e, sort_keys=True)
         for side in ("out", "in"):
@@ -348,10 +386,9 @@ class RenameTests(RepoFixture, unittest.TestCase):
         self.assertTrue(self.repo.ok("validate")["valid"])
 
 
-class MergeTests(RepoFixture, unittest.TestCase):
+class MergeTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "add", "type": "Concept", "props": {"name": "Purchase", "definition": "A customer request to buy",
                                                         "aliases": ["Sale"]}},
@@ -393,20 +430,19 @@ class MergeTests(RepoFixture, unittest.TestCase):
         self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "add", "type": "Area", "props": {"name": "Payments", "responsibility": "Take money"}},
             {"op": "link", "from": "cap:refund", "rel": "part_of", "to": "area:payments"}))
-        log = (self.repo.root / ".ontology/graph.jsonl").read_text()
+        log = log_path(self.repo).read_text()
         err = self.repo.fails("apply", "--file", "-", stdin=batch(
             {"op": "add", "type": "Event", "props": {"name": "Refund issued"}},
             {"op": "merge", "from": "cap:refund", "into": "cap:place-order"}))
         self.assertIn("many_to_one allows one", err)
         self.assertIn("nothing written", err)
-        self.assertEqual((self.repo.root / ".ontology/graph.jsonl").read_text(), log)
+        self.assertEqual(log_path(self.repo).read_text(), log)
         self.assertEqual(len(self.repo.ok("find", "--type", "Capability")), 2)
 
 
-class StateTransitionTests(RepoFixture, unittest.TestCase):
+class StateTransitionTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.repo.ok("update", "--id", "term:order", "--set", '{"states":["open","paid"]}')
 
     @staticmethod
@@ -427,7 +463,7 @@ class StateTransitionTests(RepoFixture, unittest.TestCase):
     def test_validate_catches_dropped_state(self):
         # `update` now refuses to drop a state in use, so simulate drift with a raw record.
         self.repo.ok(*self.link("paid"))
-        with open(self.repo.root / ".ontology/graph.jsonl", "a") as f:
+        with open(log_path(self.repo), "a") as f:
             f.write(json.dumps({"op": "update", "id": "term:order", "set": {"states": ["open"]},
                                 "unset": [], "ts": "2026-01-01T00:00:00+00:00"}) + "\n")
         out = self.repo.run("validate")
@@ -435,18 +471,14 @@ class StateTransitionTests(RepoFixture, unittest.TestCase):
         self.assertIn("'paid' is not a state", out.stdout)
 
 
-class CompetencyQuestionTests(RepoFixture, unittest.TestCase):
+class CompetencyQuestionTests(SeededFixture, unittest.TestCase):
     def test_template_starts_empty(self):
-        seed(self.repo)
         self.assertEqual(self.repo.ok("status")["competency_questions"], 0)
         self.assertNotIn("Questions this map answers", self.repo.ok("summary"))
 
     def test_summary_and_status(self):
-        seed(self.repo)
-        path = self.repo.root / ".ontology/schema.json"
-        schema = json.loads(path.read_text())
-        schema["competency_questions"] = ["What changes an order?", "Who can refund?"]
-        path.write_text(json.dumps(schema))
+        edit_schema(self.repo, lambda s: s.__setitem__("competency_questions",
+                                                       ["What changes an order?", "Who can refund?"]))
         self.assertEqual(self.repo.ok("status")["competency_questions"], 2)
         text = self.repo.ok("summary")
         self.assertIn("## Questions this map answers\n- [open] What changes an order?\n- [open] Who can refund?", text)
@@ -457,8 +489,7 @@ class CompetencyQuestionTests(RepoFixture, unittest.TestCase):
 
 class TemplateTests(unittest.TestCase):
     def test_typed_concept_relations(self):
-        path = SCRIPT.parent.parent / "templates/schema.application.json"
-        schema = json.loads(path.read_text())
+        schema = json.loads(TEMPLATE.read_text())
         for rel in ("owns", "identified_by", "derived_from"):
             rdef = schema["relations"][rel]
             self.assertEqual((rdef["from"], rdef["to"], rdef["cardinality"]),
@@ -469,7 +500,7 @@ class TemplateTests(unittest.TestCase):
         self.assertTrue(all(t["additional_properties"] is False for t in schema["types"].values()))
 
     def test_link_props_declared_and_rules_summarized(self):
-        schema = json.loads((SCRIPT.parent.parent / "templates/schema.application.json").read_text())
+        schema = json.loads(TEMPLATE.read_text())
         declared = {r: sorted(d["properties"]) for r, d in schema["relations"].items() if d.get("properties")}
         self.assertEqual(declared, {"changes": ["from_state", "to_state"], "relates_to": ["kind", "note"]})
         rel = schema["relations"]
@@ -482,18 +513,6 @@ class TemplateTests(unittest.TestCase):
         self.assertIn("Rule", schema["summary_types"])
 
 
-
-def edit_schema(repo, fn):
-    path = repo.root / ".ontology/schema.json"
-    schema = json.loads(path.read_text())
-    fn(schema)
-    path.write_text(json.dumps(schema))
-
-
-def log_path(repo):
-    return repo.root / ".ontology/graph.jsonl"
-
-
 def load_engine():
     import importlib.util
     spec = importlib.util.spec_from_file_location("ontology_engine", SCRIPT)
@@ -502,11 +521,7 @@ def load_engine():
     return mod
 
 
-class DurabilityTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class DurabilityTests(SeededFixture, unittest.TestCase):
     def test_batch_is_one_write_then_fsync(self):
         from unittest import mock
         engine = load_engine()
@@ -556,11 +571,7 @@ class DurabilityTests(RepoFixture, unittest.TestCase):
         self.assertEqual(self.repo.run("status").stderr, "")
 
 
-class MergeConflictTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class MergeConflictTests(SeededFixture, unittest.TestCase):
     def add_purchase(self, **props):
         self.repo.ok("add", "--type", "Concept", "--props",
                      json.dumps({"name": "Purchase", "definition": "A customer request to buy", **props}))
@@ -639,10 +650,9 @@ class MergeConflictTests(RepoFixture, unittest.TestCase):
                          (False, {}, [], []))
 
 
-class RelationIdentityTests(RepoFixture, unittest.TestCase):
+class RelationIdentityTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.repo.ok("update", "--id", "term:order", "--set", '{"states":["open","paid","failed"]}')
 
     @staticmethod
@@ -694,11 +704,7 @@ class RelationIdentityTests(RepoFixture, unittest.TestCase):
         self.assertIn("from_state 'nope' is not a state", out.stdout)
 
 
-class OpShapeTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class OpShapeTests(SeededFixture, unittest.TestCase):
     def rejected(self, *ops, raw=None):
         err = self.repo.fails("apply", "--file", "-", stdin=raw if raw is not None else batch(*ops))
         self.assertNotIn("Traceback", err)
@@ -780,10 +786,9 @@ class OpShapeTests(RepoFixture, unittest.TestCase):
         self.assertIn('pass an explicit "id"', err)
 
 
-class LinkPropertyTests(RepoFixture, unittest.TestCase):
+class LinkPropertyTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "add", "type": "Concept", "props": {"name": "Cart", "definition": "Things to buy"}},
             {"op": "add", "type": "Process", "props": {"name": "Checkout flow", "outcome": "Order placed"}}))
@@ -851,10 +856,9 @@ class LinkPropertyTests(RepoFixture, unittest.TestCase):
         self.assertIn("link property 'weight' is not declared on 'part_of'", out.stdout)
 
 
-class CompetencyAnswerTests(RepoFixture, unittest.TestCase):
+class CompetencyAnswerTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "add", "type": "Concept", "props": {"name": "Cart", "definition": "Things to buy"}},
             {"op": "add", "type": "Concept", "props": {"name": "Island", "definition": "Linked to nothing"}},
@@ -867,16 +871,12 @@ class CompetencyAnswerTests(RepoFixture, unittest.TestCase):
     def set_questions(self, questions):
         edit_schema(self.repo, lambda s: s.__setitem__("competency_questions", questions))
 
-    def validate(self):
-        r = self.repo.run("validate")
-        return r.returncode, json.loads(r.stdout)
-
     def test_warnings_without_failing(self):
         self.set_questions([
             {"question": "What changes an order?", "answered_by": ["cap:place-order"]},
             "Who can refund?",
             {"question": "How is tax filed?", "status": "out_of_scope"}])
-        code, out = self.validate()
+        code, out = validate_out(self.repo)
         self.assertEqual(code, 0)
         self.assertTrue(out["valid"])
         self.assertEqual(out["errors"], [])
@@ -894,13 +894,13 @@ class CompetencyAnswerTests(RepoFixture, unittest.TestCase):
 
     def test_unknown_answered_by_is_an_error(self):
         self.set_questions([{"question": "Q?", "answered_by": ["cap:ghost"]}])
-        code, out = self.validate()
+        code, out = validate_out(self.repo)
         self.assertEqual(code, 1)
         self.assertIn("answered_by names 'cap:ghost', which does not exist", "\n".join(out["errors"]))
 
     def test_malformed_questions_are_errors(self):
         self.set_questions([{"question": "Q?", "status": "maybe"}, {"answered_by": []}, 7])
-        code, out = self.validate()
+        code, out = validate_out(self.repo)
         self.assertEqual(code, 1)
         errs = "\n".join(out["errors"])
         self.assertIn("'status' must be one of", errs)
@@ -909,7 +909,7 @@ class CompetencyAnswerTests(RepoFixture, unittest.TestCase):
 
     def test_no_answers_gives_one_coverage_warning(self):
         self.set_questions(["Who can refund?"])
-        _, out = self.validate()
+        _, out = validate_out(self.repo)
         self.assertFalse(any("not covered" in w for w in out["warnings"]))
         self.assertTrue(any("coverage of" in w and "unchecked" in w for w in out["warnings"]))
 
@@ -926,11 +926,7 @@ class CompetencyAnswerTests(RepoFixture, unittest.TestCase):
         self.assertEqual(self.repo.ok("status")["competency_questions"], 3)
 
 
-class CompactHistoryTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class CompactHistoryTests(SeededFixture, unittest.TestCase):
     def test_compact_preserves_timestamps(self):
         old = "2020-01-01T00:00:00+00:00"
         raw = [
@@ -974,11 +970,7 @@ class CompactHistoryTests(RepoFixture, unittest.TestCase):
         self.assertIsNotNone(re.search(r"\d{8}T\d{6}", outs[0]["backup"]))
 
 
-class CliTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class CliTests(SeededFixture, unittest.TestCase):
     def test_direction_and_dir_alias(self):
         a = self.repo.ok("neighbors", "--id", "cap:place-order", "--direction", "out")
         b = self.repo.ok("neighbors", "--id", "cap:place-order", "--dir", "out")
@@ -997,19 +989,9 @@ class CliTests(RepoFixture, unittest.TestCase):
             self.assertGreater(plain.stdout.count("\n"), 1)
 
 
-def records_in_log(repo):
-    """Every record in the log, with batch lines expanded."""
-    out = []
-    for line in log_path(repo).read_text().splitlines():
-        r = json.loads(line)
-        out += r["records"] if r["op"] == "batch" else [r]
-    return out
-
-
-class CrashAtomicityTests(RepoFixture, unittest.TestCase):
+class CrashAtomicityTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.events = batch(*({"op": "add", "type": "Event", "props": {"name": f"E{i}"}} for i in range(3)))
 
     def test_every_write_is_one_batch_line(self):
@@ -1076,10 +1058,9 @@ class CrashAtomicityTests(RepoFixture, unittest.TestCase):
         self.assertTrue(self.repo.ok("validate")["valid"])
 
 
-class AnsweredByIntegrityTests(RepoFixture, unittest.TestCase):
+class AnsweredByIntegrityTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.repo.ok("add", "--type", "Concept", "--props", '{"name":"Purchase","definition":"A customer request to buy"}')
         edit_schema(self.repo, lambda s: s.__setitem__("competency_questions", [
             {"question": "What changes an order?", "answered_by": ["cap:place-order", "term:order"],
@@ -1125,14 +1106,14 @@ class AnsweredByIntegrityTests(RepoFixture, unittest.TestCase):
         # An explicit "answered" status is cleared too.
         r = self.repo.ok("remove", "--id", "term:order")["results"][0]
         self.assertIn({"n": 2, "question": "What is a purchase?", "reopened": True}, r["questions_updated"])
-        raw = json.loads((self.repo.root / ".ontology/schema.json").read_text())["competency_questions"][1]
+        raw = json.loads(schema_path(self.repo).read_text())["competency_questions"][1]
         self.assertNotIn("status", raw)
 
     def test_untouched_questions_leave_schema_alone(self):
-        schema = (self.repo.root / ".ontology/schema.json").read_text()
+        schema = schema_path(self.repo).read_text()
         r = self.repo.ok("remove", "--id", "area:checkout")["results"][0]
         self.assertEqual(r["questions_updated"], [])
-        self.assertEqual((self.repo.root / ".ontology/schema.json").read_text(), schema)
+        self.assertEqual(schema_path(self.repo).read_text(), schema)
 
     def test_batch_forms(self):
         self.repo.ok("apply", "--file", "-", stdin=batch(
@@ -1144,7 +1125,7 @@ class AnsweredByIntegrityTests(RepoFixture, unittest.TestCase):
         self.assertTrue(self.repo.ok("validate")["valid"])
 
     def test_dry_run_and_rejected_batch_leave_schema_alone(self):
-        path = self.repo.root / ".ontology/schema.json"
+        path = schema_path(self.repo)
         schema = path.read_text()
         out = self.repo.ok("apply", "--dry-run", "--file", "-", stdin=batch(
             {"op": "remove", "id": "term:purchase"}))
@@ -1155,11 +1136,7 @@ class AnsweredByIntegrityTests(RepoFixture, unittest.TestCase):
         self.assertFalse(list(path.parent.glob("*.tmp")))
 
 
-class QuestionsCommandTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class QuestionsCommandTests(SeededFixture, unittest.TestCase):
     def test_add_list_update_remove(self):
         out = self.repo.ok("questions", "add", "--text", "What changes an order?")
         self.assertEqual(out, {"added": 1, "question": {"n": 1, "question": "What changes an order?",
@@ -1188,7 +1165,7 @@ class QuestionsCommandTests(RepoFixture, unittest.TestCase):
     def test_plain_string_upgraded_on_update(self):
         edit_schema(self.repo, lambda s: s.__setitem__("competency_questions", ["Who can refund?"]))
         self.repo.ok("questions", "update", "--n", "1", "--status", "out_of_scope")
-        raw = json.loads((self.repo.root / ".ontology/schema.json").read_text())["competency_questions"]
+        raw = json.loads(schema_path(self.repo).read_text())["competency_questions"]
         self.assertEqual(raw, [{"question": "Who can refund?", "status": "out_of_scope"}])
 
     def test_rejections(self):
@@ -1211,10 +1188,9 @@ class QuestionsCommandTests(RepoFixture, unittest.TestCase):
         self.assertEqual((qs[1]["n"], qs[1]["question"]), (2, "Fine?"))
 
 
-class ExpectedAnswerTests(RepoFixture, unittest.TestCase):
+class ExpectedAnswerTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         edit_schema(self.repo, lambda s: s.__setitem__("competency_questions", [
             {"question": "What changes an order?", "answered_by": ["cap:place-order"],
              "expected": "Placing an order changes it."},
@@ -1242,11 +1218,7 @@ class ExpectedAnswerTests(RepoFixture, unittest.TestCase):
         self.assertIn("'expected' must be a string", r.stdout)
 
 
-class AddPrefixTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class AddPrefixTests(SeededFixture, unittest.TestCase):
     def test_explicit_id_needs_type_prefix(self):
         self.assertIn("a Concept id must start with 'term:'", self.repo.fails(
             "add", "--type", "Concept", "--id", "area:cart", "--props", '{"name":"Cart","definition":"d"}'))
@@ -1260,10 +1232,9 @@ class AddPrefixTests(RepoFixture, unittest.TestCase):
                          [{"added": "term:basket"}])
 
 
-class RulesTests(RepoFixture, unittest.TestCase):
+class RulesTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "add", "type": "Area", "props": {"name": "Store", "responsibility": "Sell"}},
             {"op": "link", "from": "area:checkout", "rel": "part_of", "to": "area:store"},
@@ -1316,10 +1287,8 @@ class RulesTests(RepoFixture, unittest.TestCase):
         self.assertTrue(all("props" in e for e in edges))
 
 
-class SchemaShapeTests(RepoFixture, unittest.TestCase):
+class SchemaShapeTests(SeededFixture, unittest.TestCase):
     def test_non_object_definitions_reported_not_crashed(self):
-        seed(self.repo)
-
         def break_schema(s):
             s["types"]["Area"]["properties"]["summary"] = "string"
             s["types"]["Event"] = "nope"
@@ -1334,7 +1303,6 @@ class SchemaShapeTests(RepoFixture, unittest.TestCase):
         self.assertIn("schema: Actor properties must be an object, got array", errs)
 
     def test_malformed_top_level_is_a_clean_error(self):
-        seed(self.repo)
         cases = [
             (lambda s: s.__setitem__("types", ["Area"]), "'types' must be an object, got array"),
             (lambda s: s["relations"].__setitem__("part_of", "x"),
@@ -1342,7 +1310,7 @@ class SchemaShapeTests(RepoFixture, unittest.TestCase):
         ]
         for break_schema, message in cases:
             with self.subTest(message=message):
-                original = (self.repo.root / ".ontology/schema.json").read_text()
+                original = schema_path(self.repo).read_text()
                 edit_schema(self.repo, break_schema)
                 try:
                     for args in (("validate",), ("upgrade-schema", "--apply"), ("summary",)):
@@ -1351,25 +1319,18 @@ class SchemaShapeTests(RepoFixture, unittest.TestCase):
                         self.assertNotIn("Traceback", r.stderr)
                         self.assertIn(message, r.stderr)
                 finally:
-                    (self.repo.root / ".ontology/schema.json").write_text(original)
+                    schema_path(self.repo).write_text(original)
 
     def test_missing_batch_file_is_a_clean_error(self):
-        seed(self.repo)
         r = self.repo.run("apply", "--file", "no-such-batch.jsonl")
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertNotIn("Traceback", r.stderr)
         self.assertIn("cannot read no-such-batch.jsonl", r.stderr)
 
 
-def validate_out(repo):
-    r = repo.run("validate")
-    return r.returncode, json.loads(r.stdout)
-
-
-class VocabularyTests(RepoFixture, unittest.TestCase):
+class VocabularyTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "add", "type": "Concept", "props": {"name": "Reservation", "definition": "Credit set aside",
                                                         "aliases": ["Hold"], "avoid": ["Charge"],
@@ -1383,7 +1344,7 @@ class VocabularyTests(RepoFixture, unittest.TestCase):
         return [w for w in out["warnings"] if w.startswith("vocabulary:")]
 
     def test_template_describes_avoid_and_distinct_from(self):
-        schema = json.loads((SCRIPT.parent.parent / "templates/schema.application.json").read_text())
+        schema = json.loads(TEMPLATE.read_text())
         props = schema["types"]["Concept"]["properties"]
         self.assertIn("banned synonyms", props["avoid"]["description"])
         self.assertEqual(props["distinct_from"]["type"], "array")
@@ -1423,11 +1384,7 @@ class VocabularyTests(RepoFixture, unittest.TestCase):
         self.assertNotIn("matched", self.repo.ok("find", "--type", "Concept")[0])
 
 
-class TextLintTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class TextLintTests(SeededFixture, unittest.TestCase):
     def lint(self):
         code, out = validate_out(self.repo)
         self.assertEqual(code, 0)
@@ -1495,10 +1452,9 @@ class TextLintTests(RepoFixture, unittest.TestCase):
         self.assertLess(time.monotonic() - start, 1.0)
 
 
-class WriteWarningTests(RepoFixture, unittest.TestCase):
+class WriteWarningTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.op = {"op": "add", "type": "Concept", "props": {"name": "fetchDevices",
                                                               "definition": "see src/app/main.swift",
                                                               "aliases": ["Order"]}}
@@ -1538,11 +1494,7 @@ class WriteWarningTests(RepoFixture, unittest.TestCase):
         self.assertIn("term:refund: 'definition' looks like code (file: 'refund.swift')", out["warnings"][0])
 
 
-class ReviewFixTests(RepoFixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        seed(self.repo)
-
+class ReviewFixTests(SeededFixture, unittest.TestCase):
     def test_force_merge_past_second_parent(self):
         self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "add", "type": "Area", "props": {"name": "Payments", "responsibility": "Take money"}},
@@ -1586,7 +1538,7 @@ class ReviewFixTests(RepoFixture, unittest.TestCase):
         self.assertEqual((out["added"]["types"], out["added"]["relations"], out["added"]["properties"]),
                          ([], [], {"Rule": ["basis"]}))
         self.assertTrue(out["valid"])
-        self.assertNotIn("Decision", json.loads((self.repo.root / ".ontology/schema.json").read_text())["types"])
+        self.assertNotIn("Decision", json.loads(schema_path(self.repo).read_text())["types"])
         self.assertIn("--exclude", self.repo.ok("upgrade-schema", "--help"))
 
     def test_shared_gitignore_and_non_dict_aliases(self):
@@ -1608,19 +1560,15 @@ class ReviewFixTests(RepoFixture, unittest.TestCase):
                                    "props": {"name": "注文", "definition": "注文です"}}, ensure_ascii=False) + "\n",
                        encoding="utf-8")
         self.repo.ok("apply", "--file", str(ops))
-        path = self.repo.root / ".ontology/schema.json"
-        schema = json.loads(path.read_text(encoding="utf-8"))
-        schema["competency_questions"] = [{"question": "注文とは?"}]
-        path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+        edit_schema(self.repo, lambda s: s.__setitem__("competency_questions", [{"question": "注文とは?"}]))
         self.repo.ok("questions", "update", "--n", "1", "--answered-by", "term:chumon", "--expected", "An order")
         self.assertEqual(self.repo.ok("get", "--id", "term:chumon")["props"]["name"], "注文")
-        self.assertIn("注文とは?", path.read_bytes().decode("utf-8"))
+        self.assertIn("注文とは?", schema_path(self.repo).read_bytes().decode("utf-8"))
         self.assertEqual(self.repo.ok("questions", "list")[0]["question"], "注文とは?")
 
 
-class RuleProvenanceTests(RepoFixture, unittest.TestCase):
+class RuleProvenanceTests(SeededFixture, unittest.TestCase):
     def test_basis_and_reviewed(self):
-        seed(self.repo)
         rule = self.repo.ok("add", "--type", "Rule", "--props", json.dumps(
             {"name": "Pay once", "statement": "An order is paid once", "basis": "confirmed_in_code",
              "reviewed": "2026-11-29"}))
@@ -1628,16 +1576,15 @@ class RuleProvenanceTests(RepoFixture, unittest.TestCase):
         self.repo.ok("update", "--id", "rule:pay-once", "--set", '{"basis":"stated_by_owner"}')
         self.assertIn("'basis' must be one of", self.repo.fails(
             "update", "--id", "rule:pay-once", "--set", '{"basis":"guessed"}'))
-        schema = json.loads((SCRIPT.parent.parent / "templates/schema.application.json").read_text())
+        schema = json.loads(TEMPLATE.read_text())
         reviewed = schema["types"]["Rule"]["properties"]["reviewed"]
         self.assertEqual(reviewed["type"], "string")
         self.assertIn("YYYY-MM-DD", reviewed["description"])
 
 
-class RulesIsATests(RepoFixture, unittest.TestCase):
+class RulesIsATests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
         self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "add", "type": "Concept", "props": {"name": "Request", "definition": "Something asked for"}},
             {"op": "add", "type": "Concept", "props": {"name": "Record", "definition": "Something kept"}},
@@ -1665,9 +1612,8 @@ class RulesIsATests(RepoFixture, unittest.TestCase):
                           ("rule:records-kept", "term:record")])
 
 
-class OldStateSchemaTests(RepoFixture, unittest.TestCase):
+class OldStateSchemaTests(SeededFixture, unittest.TestCase):
     def test_list_state_accepted_when_schema_declares_string(self):
-        seed(self.repo)
         edit_schema(self.repo, lambda s: s["relations"]["changes"].__setitem__(
             "properties", {"from_state": {"type": "string"}, "to_state": {"type": "string"}}))
         self.repo.ok("update", "--id", "term:order", "--set", '{"states":["open","held","paid"]}')
@@ -1679,11 +1625,10 @@ class OldStateSchemaTests(RepoFixture, unittest.TestCase):
         self.assertIn("non-empty list of strings", self.repo.fails(*link, '{"to_state":3}'))
 
 
-class UpgradeSchemaTests(RepoFixture, unittest.TestCase):
+class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        seed(self.repo)
-        self.path = self.repo.root / ".ontology/schema.json"
+        self.path = schema_path(self.repo)
 
         def make_old(s):
             for p in ("basis", "reviewed"):

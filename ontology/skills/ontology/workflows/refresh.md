@@ -62,7 +62,7 @@ serves it and compare what the code does with what the map says.
 | Entity whose behavior is gone | Ask the user before removing it |
 | `Decision` or `Rule` the code contradicts | Show the text and the contradicting code; ask whether the code or the record is wrong |
 | Entity with a wrong or unclear id | Collect a `rename`; it repoints every relation |
-| Two entities of one type for the same behavior | Ask the user, then collect a `merge` into the clearer one. The kept entry's text wins; check the duplicate's values listed under `overridden` and move any better text across with an `update` first. A text prop only the duplicate has is not carried over and makes `merge` refuse, as do other differing props and conflicting edges; resolve each conflict it names. `"force": true` drops what still conflicts, including the duplicate's second parent on a relation that allows one, and lists it under `conflicting_edges`; use it only when you show the user what it drops |
+| Two entities of one type for the same behavior | Ask the user, then collect a `merge` into the clearer one. Move any better text from the duplicate across with an `update` first; if `merge` refuses, resolve each conflict it names. Use `"force": true` only after showing the user what it would drop |
 | Entry that serves no question | Ask the user whether a question is missing or the entry should go |
 | Rule that claims more than the code delivers | Show the Rule and the code; propose a narrower scope ("on this phone", "for the same account") and ask |
 | Rule that states a physical or outside limit the system cannot break, or a fact no believable change to the system could break | Ask the user, then move it into the definition of the Concept it limits and remove the Rule |

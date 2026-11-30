@@ -219,8 +219,6 @@ its first review.
   the capability with `{"from_state": ..., "to_state": ...}`. Each value must be one
   of the target concept's `states`; either may be a list: `from_state` when several
   states lead to the same one, `to_state` when the outcome varies.
-- Link props are closed per relation: `changes` takes `from_state` and `to_state`;
-  `relates_to` takes `kind` and `note`. The engine rejects anything else.
 - Give each Capability a `part_of` link to its Area, and each Rule a `constrains` link
   to what it applies to. `validate` warns when either is missing.
 - If the repo's own glossary uses a vendor or protocol term and the user decides to keep
@@ -253,7 +251,7 @@ digits needs an explicit `"id"`. Relate what you found with the relations
    a setup area and a payments area see) is the usual case; identical ids are only the
    easy ones. For each pair, append a `merge` op to the batch,
    `{"op":"merge","from":"<duplicate>","into":"<clearer entry>"}`, instead of editing
-   ids and links by hand. Both must be the same type. List each merge in the review so
+   ids and links by hand. List each merge in the review so
    the user can drop the line to undo it.
 2. Check every Rule yourself. Open the evidence for each one and confirm in the code
    that the promise holds as stated, and everywhere it claims to hold. A subagent's
