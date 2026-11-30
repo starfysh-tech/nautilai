@@ -4,7 +4,7 @@ Build this repo's ontology in one guided pass. `ontology.py` means
 `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/ontology.py` throughout.
 
 Stop after any step where the user wants to discuss. Nothing is written to the graph
-before step 5's approval.
+before step 7's approval.
 
 ## 1. Preflight
 
@@ -13,12 +13,22 @@ before step 5's approval.
 2. Run `ontology.py status`.
    - `exists: false` → go to step 2.
    - `exists: true` → ask with `AskUserQuestion`:
-     - **Add to it (Recommended)**: run `summary`, then skip to step 4 and survey only
-       behavior the map does not yet describe.
+     - **Add to it (Recommended)**: run `upgrade-schema`. It lists every template type,
+       property and relation the store lacks, including ones the user deleted on
+       purpose, and writes nothing. If it lists additions, show them and ask which to
+       skip. On the user's OK, run `upgrade-schema --apply --exclude <a,b>`, naming the
+       types and relations to skip; it only adds to `schema.json`. Then run `summary` and
+       skip to step 4. Keep the
+       existing questions (`questions list`) unless the user changes them, and survey
+       only behavior the map does not yet describe.
      - **Change sharing**: rewrite `.ontology/.gitignore` (see step 3 for both contents),
        report, and stop.
-     - **Start over**: rename `graph.jsonl` to `graph.jsonl.bak`, run `init --force`
-       with the step 2 answers, then continue. Say where the backup is.
+     - **Start over**: ask the step 2 questions first. `init --force` replaces
+       `schema.json`, including its competency questions, so run `questions list` and
+       keep the output, and copy `schema.json` to `schema.json.bak`. Rename
+       `graph.jsonl` to `graph.jsonl.bak`, run `init --force` with the step 2 answers,
+       then continue from step 4. Re-add any questions the user wants to keep with
+       `questions add`. Say where both backups are.
      - **Cancel**.
 
 ## 2. Ask
@@ -33,9 +43,9 @@ Ask all three in one `AskUserQuestion` call:
      Actor, Capability, Concept, Process, Event, Rule, Decision.
    - **Empty**: no types; you define them in `.ontology/schema.json`.
 3. **Seed depth**: How much should I map now?
-   - **Skeleton (Recommended)**: areas of responsibility, actors, capabilities, and the
-     core domain concepts.
-   - **Deep**: the skeleton, plus processes, events, rules, and recorded decisions.
+   - **Skeleton (Recommended)**: about 20–40 entries: areas, actors, the main
+     capabilities, the core concepts, and the business-level rules. You can deepen one
+     area at a time afterwards.
    - **None**: create an empty graph.
 
 With **Empty**, seeding has no types to use, so treat it as **None** and say so.
@@ -48,14 +58,74 @@ The engine writes `.ontology/.gitignore`:
 - Local: `*` (the whole directory is ignored, including the `.gitignore` itself)
 - Shared: only `.lock` and `*.bak`
 
-With seed depth **None**, go to step 6.
+With seed depth **None**, go to step 9.
 
-## 4. Survey (read-only)
+## 4. Competency questions
+
+Decide what the map is for before surveying. Skim the README and the top-level structure,
+then draft 5–10 questions the map must answer for an agent working in this repo. Write
+them in the domain's words, for example:
+
+- "Who can refund an order?"
+- "What data never leaves the phone?"
+- "What states does a device pass through, and what moves it between them?"
+
+The map holds stable domain behavior: who, what, which things, which promises. Leave out
+questions that are really about step order, timing, UI, prices, or configuration values.
+The code and config answer those better, and forcing them into the map makes it worse.
+
+Show the list with `AskUserQuestion`: **Accept (Recommended)** or **Edit**. On Edit, take
+the user's changes and ask again. Then record each question in the final list with
+`ontology.py questions add --text "<question>"`. Leave `answered_by` and `expected`
+empty for now. Never edit `competency_questions` in `schema.json` by hand.
+
+Run `ontology.py validate`. It warns that each question has no answers yet; that is
+expected until step 8.
+
+These questions set the scope of the survey. Record only what helps answer them.
+
+## 5. Vocabulary
+
+Agree the core names before anyone surveys. Parallel surveys that named things on their
+own produced duplicates that had to be merged afterwards, so every survey starts from
+one shared list.
+
+Draft the core Concepts from the same skim, about 5–15 of them, each with:
+
+- `name`: the word the domain uses, as users and the owner say it
+- `aliases`: other names for the same thing that are fine to use
+- `avoid`: banned synonyms, words that mean this Concept but should not be used. For
+  example, a Concept named Customer avoids "client"
+- `distinct_from`: words that sound related but mean something else, each as
+  `"word: how it differs"`. For example, Customer has
+  `"Account: the login a customer signs in with, not the customer"`
+
+Put a word in `avoid` only when it means the same thing, and in `distinct_from` only when
+it means something different. One word never names two Concepts. A vendor or protocol
+term the repo's own glossary uses is a vocabulary exception; keep it only as the step 6
+guidance below allows, and note it for the report.
+
+When adding to an existing store, start from the Concepts already in it (`find --type
+Concept`) and draft only the new ones.
+
+Show the list with `AskUserQuestion`, in the same call as the competency questions or
+right after them: **Accept (Recommended)** or **Edit**. On Edit, take the user's changes
+and ask again. Nothing is written yet; the agreed list goes into the seed batch in
+step 7.
+
+## 6. Survey (read-only)
 
 Read the code to learn how the application behaves, then describe that behavior in the
 domain's own words. Base every candidate on code you actually read.
 Skip vendored, generated, and build-output directories (`node_modules`, `vendor`,
 `dist`, `build`, `.venv`, lockfiles, minified bundles).
+
+**Leave out what is better found elsewhere.** The map holds stable domain behavior an
+agent needs to orient: who acts, what they can do, which things the domain deals with,
+and which promises hold. Step-by-step flows, timing, UI, prices and configuration values
+are better found in the code and config. Leave them out rather than squeeze them into a
+summary or a definition. The map still stands alone: it never links to or refers to the
+repo's docs or code.
 
 **Model behavior, never code.** Nothing about the code enters the graph: no file paths,
 line numbers, languages, frameworks, libraries, vendors, classes, functions, tables,
@@ -65,60 +135,197 @@ what you record. Ask of every candidate: would this still be true if the code we
 rewritten on a different stack? If not, rewrite it or drop it.
 
 **Rules and Decisions are business-level.** Record what the business or the owner would
-state as a promise or policy: what something costs, who is entitled to what, what data
-never leaves the device. Leave out how the app gets there: step order, retries, waits,
-timeouts, time windows, when a screen appears, or when a charge is settled. Those are
-implementation, even when they sound like behavior.
+state as a promise or policy: who is entitled to what, what data never leaves the
+device, who pays and when, when the owner is owed something, what they never lose. "The
+owner never pays for a failed setup" belongs. Leave out how the app keeps the promise:
+step order, retries, waits, timeouts, time windows, when a screen appears, when a charge
+is settled, or how a ledger records it. Those are implementation, even when they sound
+like behavior.
+
+**A Rule is a promise the system can break.** If the code broke it, that would be a bug.
+A Rule names a mistake that would still compile and pass type checks. If you cannot
+describe a believable change to the system that breaks it, it is not a Rule: a fact
+about a thing goes in its Concept's definition. A physical or outside constraint the
+system cannot break, such as "the device only joins 2.4 GHz networks", also goes in the
+definition of the Concept it limits.
+
+**Scope every promise.** A Rule that does not hold everywhere says where it holds, for
+example "on this phone" or "for the same account". Claiming more than the code delivers
+is an error. "The same hardware is never charged twice" was wrong because the code
+checked only the list stored on one phone; the true Rule says "on this phone".
+
+**Identity rules keep the "how".** A Rule about identity says how the thing is
+recognised, in domain terms: "a device is recognised by its hardware identity, even when
+its name changes". A Rule that says only "a device is recognised" answers nothing.
+
+**Use the agreed vocabulary.** Name every Concept, and every mention of one in a summary
+or statement, with the names agreed in step 5. Never use a word from a Concept's `avoid`.
+If you need a Concept the list lacks, propose it with its `aliases`, `avoid` and
+`distinct_from`, and list it as new for the review.
+
+**Stay inside the skeleton.** Aim for about 20–40 entries in total. Each one should help
+answer a competency question. If a candidate answers none, leave it out.
 
 | Type | What to look for | Where the evidence usually is |
 |---|---|---|
 | Area | Groups of behavior that share one responsibility | README, top-level structure, how code is split by domain |
-| Actor | Who triggers behavior or is acted on: roles, outside systems, schedules | Auth roles and permissions, inbound handlers, outbound clients, scheduled jobs |
+| Actor | Who triggers behavior or is acted on: roles, outside systems | Auth roles and permissions, inbound handlers, outbound clients |
 | Capability | What an actor can do or get, as an outcome | Entry points (routes, commands, UI screens), README feature lists |
-| Concept | The things the domain talks about, what they mean, the states they pass through | Models and schemas, status fields, glossaries, recurring names |
-| Process (Deep) | The steps from trigger to outcome for the two or three most important capabilities | Trace an entry point through to its effects |
-| Event (Deep) | Things that happen that other behavior reacts to | Emitted messages, hooks, notifications, audit records |
-| Rule (Deep) | Business promises and policies that must always or never hold (see above) | Validations, guards, permission checks, constraints, tests named for a rule |
-| Decision (Deep) | Why the system behaves as it does | `docs/adr/`, design docs, commit and PR rationale |
+| Concept | The things the domain deals with, what they mean, the states they pass through | Models and schemas, status fields, glossaries, recurring names |
+| Rule | Business promises and policies that must always or never hold (see above) | Validations, guards, permission checks, constraints, tests named for a rule |
 
-Prefer fewer, broader entries over a list of every screen or route: a capability is an
-outcome an actor cares about, and several entry points can serve one capability.
+Processes, events, and decisions are not part of the skeleton. If a question seems to
+need a step flow, rewrite the question or mark it out of scope in step 8; do not add
+processes to answer it. The report in step 10 offers to add them one area at a time.
+
+Give every Area a `reviewed` date of today (`"reviewed": "YYYY-MM-DD"`), since setup is
+its first review.
+
+**Modeling guidance:**
+
+- Model the domain things themselves, not only information about them. If the app
+  manages a device, the device is a Concept with its lifecycle `states`, not just its
+  settings or its status report.
+- Prefer fewer, broader entries over a list of every screen or route: a capability is an
+  outcome an actor cares about, and several entry points can serve one capability.
+- A side effect or a policy is not a Capability. "One credit is used per setup" is a
+  Rule that constrains a capability.
+- Do not create a Capability and a Process with the same name.
+- A screen or other UI element is not a Concept. Record the domain thing it shows.
+- An actor is a role or an outside system that wants something or acts. A timer or
+  poller is not an Actor. Neither is a network or other infrastructure the user only
+  uses, unless it acts on the system.
+- Keep a real-world thing and the system's record of it as separate Concepts when
+  their lifecycles differ, for example a physical device and the owner's saved entry for
+  it. Link them with a typed relation. Never give one Concept states from both.
+- A Concept's definition says what the thing is. It must not hide a rule, a price, or a
+  matching procedure. Put a promise in a Rule, and leave prices and procedures out. A
+  physical or outside limit on the thing does belong in its definition.
+- A Concept whose value is derived, such as a balance or a total, says in its
+  definition what it is derived from, in domain terms ("free credits plus purchased
+  credits minus credits used"). Link it to those Concepts with `derived_from`. Leave out
+  exact numbers and prices.
+- When kinds of a thing are allowed different things, such as fully and partially
+  supported device models, model the kind as a Concept with `states` or as an `is_a`
+  hierarchy. Add one Rule for what each level permits. Leave the catalog of individual
+  members in the code.
+- Link concepts with a typed relation: `owns` (one concept holds or is responsible for
+  another), `identified_by` (one concept is known by another), `derived_from` (one
+  concept is computed from another), `is_a` (one concept is a kind of another). Use
+  `relates_to` only when none of these fit, and say how with its `kind` and `note`
+  props.
+- `derived_from` is for computed things, such as a balance worked out from purchases. It
+  is not for one thing becoming another. Record a lifecycle step as a `changes` link from
+  the capability with `{"from_state": ..., "to_state": ...}`. Each value must be one
+  of the target concept's `states`; either may be a list: `from_state` when several
+  states lead to the same one, `to_state` when the outcome varies.
+- Give each Capability a `part_of` link to its Area, and each Rule a `constrains` link
+  to what it applies to. `validate` warns when either is missing.
+- If the repo's own glossary uses a vendor or protocol term and the user decides to keep
+  it, treat that as a deliberate exception: keep a vendor term only where users say it,
+  and keep a protocol term only as an alias on a Concept. Note every exception for the
+  report in step 10.
+- Write names, summaries and definitions in domain words. `validate` warns when free
+  text looks like code: a file name with a code extension, a path, `::`, a call such as
+  `foo()`, a camelCase identifier, or a URL. Reword it. When the flagged
+  word is a vocabulary exception, such as a product name users say, propose adding it
+  to `text_lint_allow` in `schema.json` instead, and note it for the report.
 
 For a repo with more than three areas, give each area to its own read-only `Explore`
-subagent in parallel. Hand each one this section, the schema (run `ontology.py types`),
-and the batch format from `SKILL.md`. Ask each for candidate ops as JSONL plus a list of
-anything it was unsure of. Without subagents, survey the areas one at a time.
+subagent in parallel. Hand each one this section, the competency questions, the agreed
+vocabulary from step 5, its share of the entry budget, the schema (run `ontology.py types`), and the batch format from
+`SKILL.md`. Ask each for candidate ops as JSONL, the code evidence for each candidate
+(for the review only), and a list of anything it was unsure of. Without subagents,
+survey the areas one at a time.
 
 Use the ids the engine would generate (`<prefix>:<slug of name>`, prefixes in
-`ontology.py types`) so links in the batch line up. Relate what you found: `part_of`,
-`uses`, `realized_by`, `triggers`, `emits`, `reads`/`changes`, `relates_to`,
-`depends_on`, `constrains`.
+`ontology.py types`) so links in the batch line up. The engine rejects an explicit id
+without the type's prefix. A name with no ASCII letters or
+digits needs an explicit `"id"`. Relate what you found with the relations
+`ontology.py types` lists.
 
-## 5. Review gate
+## 7. Review gate
 
-1. If subagents surveyed separate areas, merge their batches and look for the same
-   behavior recorded twice under different names. Cross-area behavior (a Rule or
-   Decision that both a setup area and a payments area see) is the usual case; identical
-   ids are only the easy ones. Keep the clearer entry, move its duplicate's links onto
-   it, and list each merge in the review so the user can undo it.
-2. Write the candidate batch to `.ontology/seed.jsonl`.
-3. Run `ontology.py apply --file .ontology/seed.jsonl --dry-run`. Fix mechanical
+1. If subagents surveyed separate areas, combine their batches and look for the same
+   behavior recorded twice under different names. Cross-area behavior (a Rule that both
+   a setup area and a payments area see) is the usual case; identical ids are only the
+   easy ones. For each pair, append a `merge` op to the batch,
+   `{"op":"merge","from":"<duplicate>","into":"<clearer entry>"}`, instead of editing
+   ids and links by hand. List each merge in the review so
+   the user can drop the line to undo it.
+2. Check every Rule yourself. Open the evidence for each one and confirm in the code
+   that the promise holds as stated, and everywhere it claims to hold. A subagent's
+   evidence alone is not enough. Narrow a Rule's scope to what the code supports,
+   reword it, or move it to the uncertain list. Then name a believable change to the
+   system that would break it and still compile; if you cannot, the Rule is a fact or
+   a constraint of the world, so move it into its Concept's definition. When you
+   shorten a Rule, keep its scope and, for an identity Rule, how the thing is
+   recognised.
+
+   Record each Rule's provenance. Set `basis` to `confirmed_in_code` on each Rule you
+   checked in the code, and to `stated_by_owner` on intent the user states that the
+   code does not (yet) show. Set `reviewed` to today on both.
+3. Write the candidate batch to `.ontology/seed.jsonl`, including the Concepts agreed
+   in step 5 with their `aliases`, `avoid` and `distinct_from`.
+4. Run `ontology.py apply --file .ontology/seed.jsonl --dry-run`. Fix mechanical
    failures yourself: a wrong id in a link, a missing required property you can read
-   from the code, a relation pointed the wrong way, an implementation detail that has
-   to come out. If a fix needs a guess about the code, take the candidate out and list
-   it as uncertain.
-4. Show the user a compact table per type: id, label, and where in the code you saw it.
+   from the code, a relation pointed the wrong way, a link prop the relation does not
+   take, an implementation detail that has to come out. If a fix needs a guess about the
+   code, take the candidate out and list it as uncertain.
+
+   When a text prop has a value on both entries and the values differ, `merge` keeps
+   the kept entry's text and lists the duplicate's under `overridden`. Read them: if the
+   duplicate's text is the better one, put it on the kept entry with an `update` before
+   the merge. A text prop only the duplicate has is not carried over. `merge` refuses
+   on that, on other differing props, and on conflicting edges, such as a second
+   `part_of` on a relation that allows one, and names each conflict. Resolve each one
+   on purpose: copy what you want onto the kept entry with an `update` first, or drop
+   the merge. `"force": true` drops whatever still conflicts, including the
+   duplicate's conflicting edges, and lists it under `conflicting_edges`; add it only
+   when the review lists what it drops.
+
+   Read the dry run's `warnings` too: it reports them for the graph as it would be after
+   the batch. Reword any text flagged as code-like, and fix any term reported as naming
+   two Concepts or as one Concept's name and another's `avoid`. Edit `seed.jsonl` and
+   dry-run again until the warnings left are ones you mean to keep.
+5. Show the user a compact table per type: id, label, and where in the code you saw it.
    That evidence column is for this review only and is never written to the graph.
-   After the tables, list the uncertain candidates, each with its reason.
-5. Ask with `AskUserQuestion`:
+   Show each Rule's `basis`. After the tables, list the merges (with any text
+   `overridden` and anything a forced merge drops), then the uncertain candidates, each
+   with its reason.
+6. Ask with `AskUserQuestion`:
    - **Apply all (Recommended)**
    - **Let me remove some first**: wait for their list, edit `seed.jsonl`, dry-run
      again, and ask again.
    - **Cancel**: leave `seed.jsonl` in place and stop.
-6. On approval, run `ontology.py apply --file .ontology/seed.jsonl`, then delete
+7. On approval, run `ontology.py apply --file .ontology/seed.jsonl`, then delete
    `seed.jsonl`.
 
-## 6. Point agents at it
+## 8. Answer the questions
+
+Check that the map answers what it was built for.
+
+1. For each competency question, find the entries that answer it, using the query
+   recipes in `SKILL.md`. Run `questions list` for the question numbers.
+2. Try to answer each question from the map alone, without the code. If the map's answer
+   is wrong or incomplete, fix the entries. New or changed entries go through a dry-run
+   and the user's OK, as in step 7.
+3. When the map answers a question, write that answer as `expected`: one to three
+   sentences, in the domain's words, that the map should give every time. Record it with
+   `ontology.py questions update --n <N> --answered-by <id,id> --expected "<answer>"
+   --status answered`. Refresh compares the map against this answer later.
+4. If a question's answer is better found in the code or config (a step flow, a timing,
+   a price, a setting), ask the user whether to mark it out of scope. On a yes, run
+   `questions update --n <N> --status out_of_scope`. Do not add entries just to force
+   an answer.
+5. Run `ontology.py validate`. Fix any error (an `answered_by` id that does not exist).
+   Give an `expected` answer to each answered question that lacks one. Keep the other
+   warnings for the report: open questions, Capabilities with no `part_of`,
+   Rules that constrain nothing, entries that serve no question, terms that name two
+   Concepts or name one and are in another's `avoid`, and free text that looks like
+   code. Remove an entry that serves no question only with the user's OK.
+
+## 9. Point agents at it
 
 Coding agents load the skill when its description matches. A short pointer in the
 agent memory file makes that dependable. Ask with `AskUserQuestion`:
@@ -140,13 +347,38 @@ skill's `summary` and `find`) to orient, and record behavior you confirm in code
 map holds behavior only; never add code details to it.
 ```
 
-## 7. Report
+## 10. Report
 
 Run `ontology.py summary` and `ontology.py validate`. Tell the user:
 
 - entity counts by type, and the relation count
 - where the store is, and whether it is local or shared
-- the uncertain candidates left out in step 5
+- each competency question as `summary` marks it: answered, open, or out of scope, with
+  the expected answer for each answered one
+- the `validate` warnings left after step 8, and what you did about each
+- the Rules you confirmed in the code yourself (`basis: confirmed_in_code`), and the
+  Rules that record the owner's stated intent (`basis: stated_by_owner`)
+- the merges made (with anything a forced merge dropped) and the uncertain candidates
+  left out in step 7
+- every deliberate exception to the vocabulary rule, one per line: the term, where it
+  is kept (a Concept's name, an alias, a definition), and why (users say it, or it is
+  kept only as an alias). List each `text_lint_allow` entry here as well. Ask the user
+  to confirm each one
 - that `/ontology refresh` reviews the map against the code after behavior changes
+
+**Overlap with existing docs.** List where the map repeats the repo's existing glossary,
+domain, or rules documents, by document and section (for example, "`docs/glossary.md`,
+Devices: 6 concepts"). This is information for the user only. The map never links to
+or imports those documents and must stand alone; change nothing in the graph or in the
+documents because of it.
+
+**Deepen one area.** Offer to add decisions for one area the user names, and processes
+or events only where a competency question needs them and the code alone does not make
+the behavior clear. On a yes, survey that area only with step 6's rules, then run step 7's
+review gate on the new batch. Then, for each must-level Rule in that area, name a test
+that would fail if the Rule broke, with `file:line`, or say "no test found". A test that
+only exercises a mock, or that would still pass with the Rule broken, does not count.
+This list goes in your report only, never in the map. Repeat for another area only when
+asked.
 
 Then stop.

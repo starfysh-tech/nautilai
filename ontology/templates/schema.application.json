@@ -3,7 +3,8 @@
   "template": "application",
   "description": "How the application works, in its own domain terms: who uses it, what it can do, the things it deals with, the processes and events that move them, and the rules and decisions that constrain them. Technology-agnostic: no code, languages, frameworks, vendors, files, tables, or endpoints anywhere in the graph.",
   "strict": true,
-  "summary_types": ["Area", "Actor", "Capability"],
+  "summary_types": ["Area", "Actor", "Capability", "Rule"],
+  "competency_questions": [],
   "forbidden_properties": ["password", "secret", "token", "api_key", "private_key", "credential"],
   "types": {
     "Area": {
@@ -14,7 +15,8 @@
       "properties": {
         "name": {"type": "string"},
         "responsibility": {"type": "string"},
-        "summary": {"type": "string"}
+        "summary": {"type": "string"},
+        "reviewed": {"type": "string", "description": "When this area was last reviewed against the code, as a date (YYYY-MM-DD)"}
       }
     },
     "Actor": {
@@ -50,7 +52,8 @@
         "name": {"type": "string"},
         "definition": {"type": "string"},
         "aliases": {"type": "array"},
-        "avoid": {"type": "array"},
+        "avoid": {"type": "array", "description": "Words that mean this concept but should not be used for it (banned synonyms)"},
+        "distinct_from": {"type": "array", "description": "Words that sound related but mean something else, each with how it differs, e.g. 'charge: a reservation is not a payment'"},
         "states": {"type": "array"}
       }
     },
@@ -63,7 +66,6 @@
         "name": {"type": "string"},
         "trigger": {"type": "string"},
         "outcome": {"type": "string"},
-        "steps": {"type": "array"},
         "failure_modes": {"type": "array"}
       }
     },
@@ -87,7 +89,9 @@
         "name": {"type": "string"},
         "statement": {"type": "string"},
         "severity": {"enum": ["must", "should"]},
-        "rationale": {"type": "string"}
+        "rationale": {"type": "string"},
+        "basis": {"enum": ["confirmed_in_code", "stated_by_owner"], "description": "Where the rule comes from: read in the code, or stated by the owner"},
+        "reviewed": {"type": "string", "description": "When this rule was last reviewed against the code, as a date (YYYY-MM-DD)"}
       }
     },
     "Decision": {
@@ -136,10 +140,11 @@
       "cardinality": "many_to_many"
     },
     "involves": {
-      "description": "A process step touches this; put the step in props, e.g. {\"step\": 2}",
+      "description": "A process touches this actor, concept, or capability; the order of steps belongs in the code, not the map",
       "from": ["Process"],
       "to": ["Actor", "Concept", "Capability"],
-      "cardinality": "many_to_many"
+      "cardinality": "many_to_many",
+      "properties": {}
     },
     "reads": {
       "description": "Relies on information about a concept without changing it",
@@ -148,13 +153,39 @@
       "cardinality": "many_to_many"
     },
     "changes": {
-      "description": "Creates, changes, or ends a concept; put a state change in props, e.g. {\"to_state\": \"paid\"}",
+      "description": "Creates, changes, or ends a concept; put a state change in props, e.g. {\"from_state\": \"open\", \"to_state\": \"paid\"} or {\"from_state\": [\"open\", \"held\"], \"to_state\": [\"paid\", \"failed\"]}",
       "from": ["Capability", "Process"],
+      "to": ["Concept"],
+      "cardinality": "many_to_many",
+      "properties": {
+        "from_state": {"description": "The state the concept leaves, or a list when it can leave any of several; each one of its states"},
+        "to_state": {"description": "The state the concept enters, or a list when the outcome varies; each one of its states"}
+      }
+    },
+    "relates_to": {
+      "description": "One concept is associated with another; the fallback when no typed relation (owns, identified_by, derived_from, is_a) fits. Put the shape in props, e.g. {\"kind\": \"has_many\"}",
+      "from": ["Concept"],
+      "to": ["Concept"],
+      "cardinality": "many_to_many",
+      "properties": {
+        "kind": {"type": "string", "description": "The shape of the association, e.g. has_many"},
+        "note": {"type": "string"}
+      }
+    },
+    "owns": {
+      "description": "One thing belongs to or holds another, e.g. an account owns its purchases",
+      "from": ["Concept"],
       "to": ["Concept"],
       "cardinality": "many_to_many"
     },
-    "relates_to": {
-      "description": "One concept is associated with another; put the shape in props, e.g. {\"kind\": \"has_many\"}",
+    "identified_by": {
+      "description": "A thing is recognised by another, e.g. an entitlement is identified by a device identity",
+      "from": ["Concept"],
+      "to": ["Concept"],
+      "cardinality": "many_to_many"
+    },
+    "derived_from": {
+      "description": "A thing is computed from or built out of another, e.g. a balance is derived from an account",
       "from": ["Concept"],
       "to": ["Concept"],
       "cardinality": "many_to_many"
