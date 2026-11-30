@@ -117,12 +117,12 @@ class RepoFixture:
         self.repo.cleanup()
 
 
-_seeded = None
+_seeded: dict = {}  # "repo": the one seeded Repo, built on first use
 
 
 def tearDownModule():
-    if _seeded is not None:
-        _seeded.cleanup()
+    if "repo" in _seeded:
+        _seeded.pop("repo").cleanup()
 
 
 class SeededFixture(RepoFixture):
@@ -133,12 +133,11 @@ class SeededFixture(RepoFixture):
     """
 
     def setUp(self):
-        global _seeded
         super().setUp()
-        if _seeded is None:
-            _seeded = Repo()
-            seed(_seeded)
-        shutil.copytree(_seeded.root / ".ontology", self.repo.root / ".ontology")
+        if "repo" not in _seeded:
+            _seeded["repo"] = Repo()
+            seed(_seeded["repo"])
+        shutil.copytree(_seeded["repo"].root / ".ontology", self.repo.root / ".ontology")
 
 
 class InitTests(RepoFixture, unittest.TestCase):
@@ -173,12 +172,12 @@ class WriteValidationTests(SeededFixture, unittest.TestCase):
 
     def test_long_names_keep_full_slug(self):
         name = "Diagnostic log holds no account identifier network name or password"
-        batch = "\n".join(json.dumps(o) for o in [
+        ops_text = "\n".join(json.dumps(o) for o in [
             {"op": "add", "type": "Rule", "props": {"name": name, "statement": "x"}},
             {"op": "link", "from": "rule:diagnostic-log-holds-no-account-identifier-network-name-or-password",
              "rel": "constrains", "to": "area:checkout"},
         ])
-        self.assertEqual(self.repo.ok("apply", "--file", "-", stdin=batch)["written"], 2)
+        self.assertEqual(self.repo.ok("apply", "--file", "-", stdin=ops_text)["written"], 2)
 
     def test_id_collision_rejected(self):
         self.assertIn("already exists", self.repo.fails(
@@ -216,9 +215,9 @@ class WriteValidationTests(SeededFixture, unittest.TestCase):
         self.assertIn("missing or non-string field 'id'", err)
 
     def test_code_links_rejected(self):
-        batch = json.dumps({"op": "add", "type": "Area", "sources": ["src/api"],
+        ops_text = json.dumps({"op": "add", "type": "Area", "sources": ["src/api"],
                             "props": {"name": "Search", "responsibility": "Find products"}})
-        self.assertIn("'sources' is not accepted", self.repo.fails("apply", "--file", "-", stdin=batch))
+        self.assertIn("'sources' is not accepted", self.repo.fails("apply", "--file", "-", stdin=ops_text))
         self.assertEqual(self.repo.run("add", "--type", "Area", "--props", "{}", "--source", "x").returncode, 2)
 
     def test_update_cannot_drop_required(self):
@@ -266,17 +265,17 @@ class WriteValidationTests(SeededFixture, unittest.TestCase):
 class BatchTests(RepoFixture, unittest.TestCase):
     def test_batch_is_atomic(self):
         self.repo.ok("init")
-        batch = "\n".join(json.dumps(o) for o in [
+        ops_text = "\n".join(json.dumps(o) for o in [
             {"op": "add", "type": "Area", "props": {"name": "Checkout", "responsibility": "Sell"}},
             {"op": "add", "type": "Capability", "props": {"name": "Place order", "summary": "Buy"}},
             {"op": "link", "from": "cap:place-order", "rel": "part_of", "to": "area:checkout"},
             {"op": "link", "from": "cap:place-order", "rel": "changes", "to": "term:ghost"},
         ])
-        err = self.repo.fails("apply", "--file", "-", stdin=batch)
+        err = self.repo.fails("apply", "--file", "-", stdin=ops_text)
         self.assertIn("op 4", err)
         self.assertIn("nothing written", err)
         self.assertEqual(self.repo.ok("status")["entities"], 0)
-        good = "\n".join(batch.splitlines()[:3])
+        good = "\n".join(ops_text.splitlines()[:3])
         self.assertEqual(self.repo.ok("apply", "--file", "-", "--dry-run", stdin=good)["written"], 0)
         self.assertEqual(self.repo.ok("status")["entities"], 0)
         self.assertEqual(self.repo.ok("apply", "--file", "-", stdin=good)["written"], 3)
@@ -463,7 +462,7 @@ class StateTransitionTests(SeededFixture, unittest.TestCase):
     def test_validate_catches_dropped_state(self):
         # `update` now refuses to drop a state in use, so simulate drift with a raw record.
         self.repo.ok(*self.link("paid"))
-        with open(log_path(self.repo), "a") as f:
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
             f.write(json.dumps({"op": "update", "id": "term:order", "set": {"states": ["open"]},
                                 "unset": [], "ts": "2026-01-01T00:00:00+00:00"}) + "\n")
         out = self.repo.run("validate")
@@ -535,7 +534,7 @@ class DurabilityTests(SeededFixture, unittest.TestCase):
         self.assertEqual(self.repo.ok("status")["entities"], 6)
 
     def test_truncated_last_line_is_ignored_then_dropped(self):
-        with open(log_path(self.repo), "a") as f:
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
             f.write('{"op": "add", "entity": {"id": "evt:x", "ty')
         r = self.repo.run("status")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -549,7 +548,7 @@ class DurabilityTests(SeededFixture, unittest.TestCase):
         self.assertEqual(self.repo.ok("status")["entities"], 4)
 
     def test_unparseable_complete_last_line_is_ignored(self):
-        with open(log_path(self.repo), "a") as f:
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
             f.write("not json at all\n")
         self.assertEqual(self.repo.ok("status")["entities"], 3)
         self.repo.ok("add", "--type", "Event", "--props", '{"name":"Paid"}')
@@ -696,7 +695,7 @@ class RelationIdentityTests(SeededFixture, unittest.TestCase):
         self.assertTrue(self.repo.ok("validate")["valid"])
 
     def test_validate_checks_from_state(self):
-        with open(log_path(self.repo), "a") as f:
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
             f.write(json.dumps({"op": "link", "from": "cap:place-order", "rel": "changes", "to": "term:order",
                                 "props": {"from_state": "nope"}, "ts": "2026-01-01T00:00:00+00:00"}) + "\n")
         out = self.repo.run("validate")
@@ -848,7 +847,7 @@ class LinkPropertyTests(SeededFixture, unittest.TestCase):
             "link", "--from", "term:cart", "--rel", "owns", "--to", "term:order", "--props", '{"kind":"x"}'))
 
     def test_validate_flags_undeclared_link_prop_in_log(self):
-        with open(log_path(self.repo), "a") as f:
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
             f.write(json.dumps({"op": "link", "from": "cap:place-order", "rel": "part_of", "to": "area:checkout",
                                 "props": {"weight": 2}, "ts": "2026-01-01T00:00:00+00:00"}) + "\n")
         out = self.repo.run("validate")
@@ -942,7 +941,7 @@ class CompactHistoryTests(SeededFixture, unittest.TestCase):
             {"op": "link", "from": "proc:pay", "rel": "emits", "to": "evt:paid", "props": {},
              "ts": "2020-04-01T00:00:00+00:00"},
         ]
-        with open(log_path(self.repo), "a") as f:
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
             f.write("".join(json.dumps(r) + "\n" for r in raw))
         self.repo.ok("compact")
         records = [json.loads(line) for line in log_path(self.repo).read_text().splitlines()]
@@ -1031,7 +1030,7 @@ class CrashAtomicityTests(SeededFixture, unittest.TestCase):
         return json.dumps({"op": "batch", "ts": "t", "records": [good, {"op": "add"}]})
 
     def test_torn_batch_failing_part_way_through_replay_keeps_none(self):
-        with open(log_path(self.repo), "a") as f:
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
             f.write(self.bad_batch())  # no trailing newline: the write was cut short
         r = self.repo.run("status")
         self.assertIn("ignoring unreadable final record", r.stderr)
@@ -1039,7 +1038,7 @@ class CrashAtomicityTests(SeededFixture, unittest.TestCase):
         self.repo.fails("get", "--id", "evt:x")
 
     def test_complete_final_line_that_fails_replay_is_an_error(self):
-        with open(log_path(self.repo), "a") as f:
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
             f.write(self.bad_batch() + "\n")
         log = log_path(self.repo).read_text()
         err = self.repo.fails("status", code=2)
@@ -1512,7 +1511,7 @@ class ReviewFixTests(SeededFixture, unittest.TestCase):
         self.assertTrue(self.repo.ok("validate")["valid"])
 
     def test_null_link_props_replay_as_empty(self):
-        with open(log_path(self.repo), "a") as f:
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
             f.write(json.dumps({"op": "link", "from": "cap:place-order", "rel": "part_of", "to": "area:checkout",
                                 "props": None, "ts": "2026-01-01T00:00:00+00:00"}) + "\n")
         edges = self.repo.ok("neighbors", "--id", "area:checkout")["edges"]
