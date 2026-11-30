@@ -166,16 +166,6 @@ def fsync_dir(path: Path) -> None:
         os.close(fd)
 
 
-def _atomic_write(path: Path, tmp: Path, text: str) -> None:
-    """Replace `path` with `text` atomically: write `tmp`, fsync, rename over, fsync the dir."""
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
-    fsync_dir(path.parent)
-
-
 # ---------------------------------------------------------------- store
 
 class Store:
@@ -229,7 +219,12 @@ class Store:
     def write_schema(self, schema: dict) -> None:
         """Replace schema.json atomically: write a temp file, fsync, rename over."""
         tmp = self.schema_path.with_name(self.schema_path.name + ".tmp")
-        _atomic_write(self.schema_path, tmp, json.dumps(schema, indent=2, ensure_ascii=False) + "\n")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(schema, indent=2, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.schema_path)
+        fsync_dir(self.dir)
 
     def load(self) -> "Graph":
         """Replay the log. A torn final line (no trailing newline, or not decodable JSON:
@@ -2035,8 +2030,13 @@ def compact(store: Store) -> dict:
                    for _, e in sorted(g.entities.items())]
         records += [{"op": "link", "from": e["from"], "rel": e["rel"], "to": e["to"], "props": e["props"],
                      "ts": e.get("ts") or stamp} for _, e in sorted(g.edges.items())]
-        _atomic_write(store.graph_path, store.graph_path.with_suffix(".tmp"),
-                      "".join(json.dumps(r, sort_keys=True) + "\n" for r in records))
+        tmp = store.graph_path.with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r, sort_keys=True) + "\n" for r in records))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, store.graph_path)
+        fsync_dir(store.dir)
         backups = graph_backups(store)
         pruned = backups[:-BACKUPS_KEPT] if len(backups) > BACKUPS_KEPT else []
         for p in pruned:
