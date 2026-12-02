@@ -28,6 +28,7 @@
         "name": {"type": "string"},
         "kind": {"enum": ["person", "system", "time"]},
         "summary": {"type": "string"},
+        "aliases": {"type": "array", "description": "Other names users know this by, such as a product or vendor name"},
         "goals": {"type": "array"}
       }
     },
@@ -40,7 +41,8 @@
         "name": {"type": "string"},
         "summary": {"type": "string"},
         "inputs": {"type": "array"},
-        "outcomes": {"type": "array"}
+        "outcomes": {"type": "array"},
+        "availability": {"enum": ["available", "built_not_reachable", "planned"], "description": "Whether an actor can use this today: available; built_not_reachable (the behavior exists but nothing in the product reaches it); planned (intended, not built)"}
       }
     },
     "Concept": {

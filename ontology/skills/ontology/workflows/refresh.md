@@ -10,8 +10,8 @@ Run `ontology.py validate`.
 
 - Valid → step 2. Keep the `warnings` (open questions, answered questions with no
   `expected` answer, Capabilities with no `part_of`, Rules that constrain nothing,
-  entries that serve no question, a term that names two Concepts or names one and is in
-  another's `avoid`, free text that looks like code) for step 3.
+  entries that serve no question, a term that names two entries or names one and is in
+  a Concept's `avoid`, free text that looks like code) for step 3.
 - An `answered_by` id that does not exist comes from a hand edit, or from a crash
   between the graph write and the schema write, since `rename`, `merge` and `remove`
   keep questions in step. Point the question at the right
@@ -31,7 +31,8 @@ the user and ask which to skip; a schema edit is theirs to approve. On their OK,
 `ontology.py upgrade-schema --apply --exclude <a,b>`, naming the types and relations to
 skip, and check that it reports the store valid. It only
 adds; it never removes or changes an existing definition, the competency questions, or
-`text_lint_allow`.
+`text_lint_allow`. If it added `availability` to Capability, add every area to the
+review list in step 3, so each Capability gets its `availability` set.
 
 ## 3. Choose what to review
 
@@ -52,12 +53,15 @@ Propose the list and confirm it with the user before reviewing.
 ## 4. Review each area
 
 For each area, run `ontology.py neighbors --id <area> --depth 2`, then read the code that
-serves it and compare what the code does with what the map says.
+serves it and compare what the code does with what the map says. Re-check the
+`availability` of each Capability in the area by tracing it from an entry point.
 
 | Finding | Do |
 |---|---|
 | Map matches the code | Nothing |
 | Entity wrong in a detail | Collect an `update` |
+| Capability whose `availability` changed: an actor can now reach it, or nothing reaches it any more | Trace it from an entry point (an app launch, a route, a command) and collect an `update` to `available`, `built_not_reachable` or `planned`. Reword any summary, Rule or `expected` answer that describes a non-available outcome as something the actor gets today |
+| Concept state the code no longer enters, or never entered | Collect an `update` that drops it from `states`, and list it in the report |
 | Behavior in code with no entity | Collect an `add` and its links, in domain terms |
 | Entity whose behavior is gone | Ask the user before removing it |
 | `Decision` or `Rule` the code contradicts | Show the text and the contradicting code; ask whether the code or the record is wrong |
@@ -67,6 +71,8 @@ serves it and compare what the code does with what the map says.
 | Rule that claims more than the code delivers | Show the Rule and the code; propose a narrower scope ("on this phone", "for the same account") and ask |
 | Rule that states a physical or outside limit the system cannot break, or a fact no believable change to the system could break | Ask the user, then move it into the definition of the Concept it limits and remove the Rule |
 | Rule with `basis: stated_by_owner` that the code now keeps | Collect an `update` that sets `basis` to `confirmed_in_code`, for the user's OK |
+| Promise in the repo's product docs that the code does not keep | List it in the report as a candidate for the user to confirm; do not add it to the map |
+| Outside system named by its product | Collect a `rename` and an `update` that name the Actor by its role and move the product name to its `aliases`; list it with the vocabulary exceptions in the report |
 | Text that `validate` flags as code-like | Collect an `update` that rewords it in domain terms. If the word is a genuine domain term, such as a product name users say, ask the user whether to add it to `text_lint_allow` in `schema.json` |
 | A term that names two Concepts, or names one and is in another's `avoid` | Ask the user which Concept keeps the word; collect `update`s that move it to the other's `avoid` or `distinct_from`, or a `merge` if both are the same thing |
 | Question whose map answer no longer matches its `expected` answer | Decide in the code whether the map is wrong or the behavior changed (see step 5) |
@@ -89,7 +95,8 @@ exercises a mock, or that would still pass with the Rule broken, does not count.
 goes in the report only, never in the map.
 
 Apply the collected writes as one batch with `apply --file -`, after showing them to the
-user. Read the `warnings` it returns.
+user. Read the `warnings` it returns: only the ones the batch introduced. Run `validate`
+for the full list.
 
 ## 5. Re-check the questions
 
@@ -105,6 +112,12 @@ alone, without the code, and compare your answer with its `expected` answer.
 - An answered question with no `expected` answer → write one from the map and record it
   with `questions update`.
 
+Verify every new or changed `expected` answer as setup step 8 does: confirm each clause
+in the code, check the edge behavior the question touches (undo or revert, cancellation
+or stop, failure partway through, repeats and duplicates, empty input), and list the
+`file:line` per clause in the report. If the code's edge behavior is a bug against the
+intent, write the actual behavior and list the gap in the report.
+
 Where the entries that answer a question moved, propose the new ids with
 `questions update --n <N> --answered-by <id,id>`. For an `[open]` question, fill the gap
 if the code supports it, or ask the user whether to mark it out of scope
@@ -114,15 +127,17 @@ hand. Run `validate` again.
 
 ## 6. Compact
 
-If `status` reports more than five times as many `log_records` as entities plus
+If `status` reports more than five times as many `records` as entities plus
 relations, run `ontology.py compact` and give the backup path. Compacting keeps
 the original timestamps and the 5 newest backups.
 
 ## 7. Report
 
-Report what was added, updated, renamed, merged, and removed, which questions' answers
-no longer matched their `expected` answer and whether the map or the behavior had
-changed, the test for each must-level Rule in the reviewed areas (with `file:line`, or
+Report what was added, updated, renamed, merged, and removed, which Capabilities changed
+`availability`, which questions' answers no longer matched their `expected` answer and
+whether the map or the behavior had changed, the `file:line` per clause of each new or
+changed `expected` answer and any edge-behavior gap, the product-doc promises and
+never-entered states left for the user to confirm, the test for each must-level Rule in the reviewed areas (with `file:line`, or
 "no test found"), which areas were marked reviewed, which areas were left unreviewed, and the
 questions and warnings still open.
 Lead with the changes. Omit categories with nothing in them.

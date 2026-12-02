@@ -14,6 +14,23 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-12-02
+
+- **ontology**: an auditor graded a clean setup run on a macOS contacts app and found the map
+  told agents the owner could do things the product never lets them do: a sync with no
+  providers, services nothing calls, a placeholder sign-in, and a conflict choice recorded but
+  never applied. The guidance said the map records what the system should do, so nothing asked
+  whether an actor could reach the behavior. That frame stays, but each Capability now says
+  whether it is `available`, `built_not_reachable`, or `planned`, setup traces it from an entry
+  point before calling it available, and refresh re-checks it. Two recorded answers were also
+  wrong at the edges (undo reverted one field rather than one edit, and a stopped sync never
+  ended "failed"), because setup checked answers less strictly than rules. Setup now confirms
+  each clause of an answer in the code, checks undo, cancellation, partial failure, repeats and
+  empty input, and lists the evidence in its report. Promises found in a repo's product docs no
+  longer count as the owner's stated intent, an outside system's product name goes in its
+  Actor's `aliases`, and the guidance now says correctly that a write returns only the warnings
+  it introduced. See [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+
 ## 2026-11-29
 
 - **ontology**: the first real run on an app produced a map agents could not use well: 79 rules

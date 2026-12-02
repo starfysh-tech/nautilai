@@ -621,6 +621,8 @@ def check_link(schema: dict, g: Graph, src: str, rel: str, dst: str, new: bool,
             errors.append(f"{label}: entity '{eid}' does not exist")
     if errors:
         return errors
+    if src == dst:
+        return [f"{label}: an entity cannot link to itself"]
     rdef = schema["relations"].get(rel)
     if rdef is None:
         if schema.get("strict", True):
@@ -630,8 +632,8 @@ def check_link(schema: dict, g: Graph, src: str, rel: str, dst: str, new: bool,
     errors.extend(_link_endpoint_errors(g, src, rel, dst, rdef, label))
     errors.extend(_link_cardinality_errors(g, src, rel, dst, rdef, label))
     # A path dst ->* src never needs the edge src -> dst itself, so this holds whether
-    # or not the edge is already in g.
-    if cycles and rdef.get("acyclic") and (src == dst or (new and g.reaches(dst, src, rel))):
+    # or not the edge is already in g. A self-link was refused above.
+    if cycles and rdef.get("acyclic") and new and g.reaches(dst, src, rel):
         errors.append(f"{label}: would create a cycle in acyclic relation '{rel}'")
     errors.extend(check_link_props(schema, rel, rdef, props, label))
     errors.extend(check_state(schema, g, label, dst, props))
@@ -1008,10 +1010,23 @@ def _apply_link(schema: dict, g: Graph, op: dict, ts: str) -> tuple[list[dict], 
     errs = check_link(schema, g, src, rel, dst, new=not exists, props=props)
     if errs:
         raise OntologyError("; ".join(errs))
-    if exists and g.edges[key]["props"] == props:
-        return [], {"exists": edge_label(*key)}
     rec = {"op": "link", "from": src, "rel": rel, "to": dst, "props": props, "ts": ts}
-    return [rec], {"updated" if exists else "linked": edge_label(*key)}
+    if not exists:
+        return [rec], {"linked": edge_label(*key)}
+    old = g.edges[key]["props"]
+    if old == props:
+        return [], {"exists": edge_label(*key)}
+    if not old:
+        return [rec], {"updated": edge_label(*key)}
+    return [rec], {"updated": edge_label(*key), "replaced_props": old}
+
+
+def op_warnings(result: dict) -> list[str]:
+    """Warnings one op's result carries: a link whose earlier props it replaced."""
+    if "replaced_props" not in result:
+        return []
+    return [f"{result['updated']}: replaced the link's earlier props {json.dumps(result['replaced_props'])}; "
+            "one link holds one set of props"]
 
 
 def _apply_unlink(g: Graph, op: dict, ts: str) -> tuple[list[dict], dict]:
@@ -1076,7 +1091,7 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
         questions = store.raw_schema().get("competency_questions")
         # A write reports only the warnings it introduces; validate reports them all.
         before = set(graph_warnings(schema, g, questions))
-        records, results, errors = [], [], []
+        records, results, errors, warnings = [], [], [], []
         for i, op in enumerate(ops):
             kind = op["op"]
             ts = now()
@@ -1092,6 +1107,7 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
                 result["questions_updated"] = retarget_questions(questions, op[old_key],
                                                                  op[new_key] if new_key else None)
             results.append(result)
+            warnings += op_warnings(result)
             for r in recs:
                 g.replay(r)
                 records.append(r)
@@ -1099,7 +1115,7 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
             raise OntologyError("batch rejected, nothing written:\n  " + "\n  ".join(errors))
         # Checked on the graph as it stands after the batch, dry run or not, less any
         # warning that already held before it.
-        warnings = [w for w in graph_warnings(schema, g, questions) if w not in before]
+        warnings += [w for w in graph_warnings(schema, g, questions) if w not in before]
         if not dry_run:
             store.append(records)
             if any(res.get("questions_updated") for res in results):
@@ -1524,6 +1540,11 @@ def text_lint_findings(schema: dict, g: Graph) -> list[str]:
 
 # ---------------------------------------------------------------- validate
 
+def _acyclic_children(g: Graph, node: str, rel: str):
+    """The targets of node's `rel` edges, sorted, leaving out a self-link (check_link reports it)."""
+    return iter(sorted(e["to"] for e in g.out_edges(node, rel) if e["to"] != node))
+
+
 def acyclic_violations(g: Graph, rel: str) -> list[str]:
     """One pass over a relation: every edge that closes a cycle."""
     errors: list[str] = []
@@ -1533,7 +1554,7 @@ def acyclic_violations(g: Graph, rel: str) -> list[str]:
         if color.get(root):
             continue
         color[root] = 1
-        stack = [(root, iter(sorted(e["to"] for e in g.out_edges(root, rel))))]
+        stack = [(root, _acyclic_children(g, root, rel))]
         while stack:
             node, children = stack[-1]
             nxt = next(children, None)
@@ -1546,7 +1567,7 @@ def acyclic_violations(g: Graph, rel: str) -> list[str]:
                 errors.append(f"{edge_label(node, rel, nxt)}: closes a cycle in acyclic relation '{rel}'")
             elif state is None:
                 color[nxt] = 1
-                stack.append((nxt, iter(sorted(e["to"] for e in g.out_edges(nxt, rel)))))
+                stack.append((nxt, _acyclic_children(g, nxt, rel)))
     return errors
 
 
@@ -1805,6 +1826,15 @@ def _summary_question_lines(questions: list[dict]) -> list[str]:
     return lines
 
 
+# What summary appends to a capability's line for each `availability`; nothing when available or unset.
+AVAILABILITY_MARKERS = {"built_not_reachable": " [built, not reachable]", "planned": " [planned]"}
+
+
+def availability_marker(e: dict) -> str:
+    value = e["props"].get("availability")
+    return AVAILABILITY_MARKERS.get(value, "") if isinstance(value, str) else ""
+
+
 def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
     """A section listing up to `limit` entities for each summary_types entry that has any."""
     lines: list[str] = []
@@ -1816,7 +1846,8 @@ def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
         lines += ["", f"## {plural}"]
         for e in items[:limit]:
             b = brief(e)
-            lines.append(f"- `{b['id']}` {b['label']}" + (f": {b['summary']}" if b.get("summary") else ""))
+            lines.append(f"- `{b['id']}` {b['label']}" + (f": {b['summary']}" if b.get("summary") else "")
+                         + availability_marker(e))
         if len(items) > limit:
             lines.append(f"- … {len(items) - limit} more (`find --type {t}`)")
     return lines
@@ -1988,7 +2019,7 @@ def status(store: Store) -> dict:
     shared = not (ignore.exists() and any(line.strip() == "*" for line in ignore.read_text(encoding="utf-8").splitlines()))
     cq = schema.get("competency_questions", []) or []
     return {"exists": True, "dir": str(store.dir), "repo_root": str(store.repo_root), "shared": shared,
-            "entities": len(g.entities), "relations": len(g.edges), "log_records": store.log_records,
+            "entities": len(g.entities), "relations": len(g.edges), "records": store.log_records,
             "types": sorted(schema["types"]),
             "competency_questions": len(cq) if isinstance(cq, list) else 0}
 

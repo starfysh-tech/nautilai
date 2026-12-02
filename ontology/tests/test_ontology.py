@@ -662,6 +662,7 @@ class RelationIdentityTests(SeededFixture, unittest.TestCase):
     def test_relink_with_new_props_reports_updated(self):
         out = self.repo.ok(*self.link({"to_state": "paid"}))
         self.assertEqual(out["results"], [{"updated": "cap:place-order -changes-> term:order"}])
+        self.assertEqual(out["warnings"], [])
         self.assertEqual(out["written"], 1)
         self.assertEqual(self.repo.ok(*self.link({"to_state": "paid"}))["results"],
                          [{"exists": "cap:place-order -changes-> term:order"}])
@@ -1518,12 +1519,12 @@ class ReviewFixTests(SeededFixture, unittest.TestCase):
         self.assertEqual(edges[0]["props"], {})
         self.assertTrue(self.repo.ok("validate")["valid"])
 
-    def test_status_counts_log_records(self):
-        self.assertEqual(self.repo.ok("status")["log_records"], 5)
+    def test_status_counts_records(self):
+        self.assertEqual(self.repo.ok("status")["records"], 5)
         self.repo.ok("apply", "--file", "-", stdin=batch(
             *({"op": "add", "type": "Event", "props": {"name": f"E{i}"}} for i in range(3))))
         status = self.repo.ok("status")
-        self.assertEqual(status["log_records"], 8)
+        self.assertEqual(status["records"], 8)
         self.assertEqual(len(log_path(self.repo).read_text().splitlines()), 6)
 
     def test_upgrade_schema_exclude(self):
@@ -1686,6 +1687,111 @@ class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
             self.assertFalse(out["applied"])
             self.assertFalse(any(out["added"].values()))
             self.assertEqual(self.path.read_text(), text)
+
+
+class AvailabilityAndActorAliasTests(SeededFixture, unittest.TestCase):
+    def test_summary_marks_unreachable_and_planned_capabilities(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Capability", "props": {"name": "Gift cards", "summary": "Pay with a gift card",
+                                                          "availability": "planned"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Reorder", "summary": "Buy the last order again",
+                                                          "availability": "built_not_reachable"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Track order", "summary": "See where it is",
+                                                          "availability": "available"}}))
+        text = self.repo.ok("summary")
+        self.assertIn("- `cap:gift-cards` Gift cards: Pay with a gift card [planned]\n", text)
+        self.assertIn("- `cap:reorder` Reorder: Buy the last order again [built, not reachable]\n", text)
+        self.assertIn("- `cap:track-order` Track order: See where it is\n", text)
+        self.assertIn("- `cap:place-order` Place order: A customer buys what is in their cart\n", text)
+        self.assertIn("must be one of", self.repo.fails("update", "--id", "cap:reorder", "--set",
+                                                        '{"availability":"someday"}'))
+
+    def test_upgrade_schema_adds_availability_and_actor_aliases(self):
+        def drop(s):
+            del s["types"]["Capability"]["properties"]["availability"]
+            del s["types"]["Actor"]["properties"]["aliases"]
+        edit_schema(self.repo, drop)
+        self.repo.fails("update", "--id", "cap:place-order", "--set", '{"availability":"planned"}')
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertEqual(out["added"]["properties"], {"Actor": ["aliases"], "Capability": ["availability"]})
+        self.assertTrue(out["valid"])
+        self.repo.ok("update", "--id", "cap:place-order", "--set", '{"availability":"planned"}')
+
+    def test_actor_aliases_take_part_in_vocabulary_and_merge(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Actor", "props": {"name": "Payment provider", "kind": "system",
+                                                     "aliases": ["Card processor"]}},
+            {"op": "add", "type": "Actor", "props": {"name": "Card processor", "kind": "system"}}))
+        warnings = self.repo.ok("validate")["warnings"]
+        self.assertIn("vocabulary: 'card processor' is the name or an alias of actor:card-processor, "
+                      "actor:payment-provider; one term should mean one thing (merge them, or rename one)",
+                      warnings)
+        self.repo.ok("update", "--id", "actor:payment-provider", "--set", '{"aliases":[]}')
+        self.repo.ok("merge", "--from", "actor:card-processor", "--into", "actor:payment-provider")
+        self.assertEqual(self.repo.ok("get", "--id", "actor:payment-provider")["props"]["aliases"],
+                         ["Card processor"])
+
+
+class LinkPropsAndSelfLinkTests(SeededFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.ok("update", "--id", "term:order", "--set", '{"states":["open","paid","failed"]}')
+        self.repo.ok("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order",
+                     "--props", '{"to_state":"paid"}')
+
+    LABEL = "cap:place-order -changes-> term:order"
+
+    def test_relink_with_different_props_warns_with_old_props(self):
+        out = self.repo.ok("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order",
+                           "--props", '{"to_state":"failed"}')
+        self.assertEqual(out["results"], [{"updated": self.LABEL, "replaced_props": {"to_state": "paid"}}])
+        self.assertEqual(out["warnings"], [
+            f'{self.LABEL}: replaced the link\'s earlier props {{"to_state": "paid"}}; one link holds one set of props'])
+        self.assertEqual(out["written"], 1)
+
+    def test_identical_relink_is_a_silent_noop(self):
+        out = self.repo.ok("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order",
+                           "--props", '{"to_state":"paid"}')
+        self.assertEqual((out["results"], out["warnings"], out["written"]), ([{"exists": self.LABEL}], [], 0))
+
+    def test_batch_relinks_each_warn(self):
+        link = {"op": "link", "from": "cap:place-order", "rel": "changes", "to": "term:order"}
+        out = self.repo.ok("apply", "--file", "-", stdin=batch(
+            {**link, "props": {"to_state": "failed"}}, {**link, "props": {"from_state": "open"}}))
+        self.assertEqual([r.get("replaced_props") for r in out["results"]],
+                         [{"to_state": "paid"}, {"to_state": "failed"}])
+        self.assertEqual([w.split(": replaced")[0] for w in out["warnings"] if "replaced" in w],
+                         [self.LABEL, self.LABEL])
+        self.assertEqual(self.repo.ok("get", "--id", "term:order")["in"],
+                         [{"rel": "changes", "from": "cap:place-order", "props": {"from_state": "open"}}])
+
+    def test_self_link_refused_for_every_relation(self):
+        self.repo.ok("add", "--type", "Rule", "--props", '{"statement":"Orders are paid once"}')
+        cases = [("term:order", "relates_to"), ("term:order", "is_a"), ("area:checkout", "part_of"),
+                 ("rule:orders-are-paid-once", "constrains")]
+        for eid, rel in cases:
+            err = self.repo.fails("link", "--from", eid, "--rel", rel, "--to", eid)
+            self.assertIn(f"{eid} -{rel}-> {eid}: an entity cannot link to itself", err)
+            self.assertNotIn("cycle", err)
+
+    def test_validate_reports_old_self_link(self):
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
+            for rel in ("relates_to", "is_a"):
+                f.write(json.dumps({"op": "link", "from": "term:order", "rel": rel, "to": "term:order",
+                                    "props": {}, "ts": "2026-01-01T00:00:00+00:00"}) + "\n")
+        code, out = validate_out(self.repo)
+        self.assertEqual(code, 1)
+        self.assertEqual(out["errors"], ["term:order -is_a-> term:order: an entity cannot link to itself",
+                                         "term:order -relates_to-> term:order: an entity cannot link to itself"])
+        self.assertEqual(len(self.repo.ok("get", "--id", "term:order")["out"]), 2)
+
+    def test_merge_skips_self_loop_it_would_create(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Concept", "props": {"name": "Purchase", "definition": "A request to buy"}},
+            {"op": "link", "from": "term:purchase", "rel": "relates_to", "to": "term:order"}))
+        r = self.repo.ok("merge", "--from", "term:purchase", "--into", "term:order")["results"][0]
+        self.assertEqual(r["edges_skipped"], 1)
+        self.assertTrue(self.repo.ok("validate")["valid"])
 
 
 class PerformanceTests(RepoFixture, unittest.TestCase):
