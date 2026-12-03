@@ -1785,9 +1785,7 @@ def rules_for(store: Store, eid: str) -> list[dict]:
                 continue
             listed.add(rid)
             props = g.entities[rid]["props"]
-            out.append({"id": rid, "statement": props.get("statement", label_of(g.entities[rid])),
-                        "severity": props.get("severity"), "basis": props.get("basis"),
-                        "reviewed": props.get("reviewed"), "via": via})
+            out.append({"id": rid, "statement": props.get("statement", label_of(g.entities[rid])), "via": via})
     return out
 
 

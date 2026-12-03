@@ -22,13 +22,13 @@ Expect the schema and the wizard's steps to change.
 | Command | What it does |
 |---|---|
 | `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions and the core Concept names, survey the repo for a skeleton map and set each capability's availability from a traced path, approve the seed, check that the map answers each question and record the expected answer after confirming each clause in the code, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
-| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, report a test for each must-level Rule (or "no test found"), and mark each area reviewed |
+| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, report a test for each Rule (or "no test found"), and mark each area reviewed |
 | `/ontology <question>` | Answer from the map, e.g. "how does checkout work", "who can refund an order", "what depends on billing" |
 
 The skill also loads on its own when a coding task starts in a repo that has a
 `.ontology/` directory. It orients with `summary`, `find`, and `neighbors`, then records
 behavior it confirms in code. Before it finishes a task, it runs `rules --id` on each
-capability or concept it changed and says, per must-level Rule, whether the change keeps
+capability or concept it changed and says, per Rule, whether the change keeps
 it, citing the code; if a Rule no longer holds, it stops and asks.
 
 Natural-language triggers: "set up the ontology", "map this codebase", "what depends on
@@ -105,15 +105,15 @@ X", "where is X handled", "how does X work".
   believable change to the system could break it, it is a fact or a physical limit and
   goes in a Concept's definition instead. A Rule says where it holds when that is not
   everywhere ("on this phone"), and an identity Rule says how the thing is recognised.
-  Each Rule records its `basis` (`confirmed_in_code`, or `stated_by_owner` for intent
-  the user states in the session that the code does not yet show) and the date it was last `reviewed`; agents treat an
-  owner-stated Rule as intent, not proof. `rules --id X` lists the Rules on X, on the
-  concepts X changes or reads, on X's area and its ancestors, and on X's `is_a`
-  ancestors, each with the path it came through. A promise in the repo's product docs
-  that the code does not keep is not the owner's stated intent: the report lists it as
-  a candidate for you to confirm, and the map leaves it out.
+  Every Rule in the map is a promise the code keeps today, as of its area's `reviewed`
+  date. An intent you state that the code breaks is a known bug: the report lists it,
+  and the map leaves it out. `rules --id X` lists the Rules on X, on the concepts X
+  changes or reads, on X's area and its ancestors, and on X's `is_a` ancestors, each
+  with its id, statement and the path it came through. A promise in the repo's product
+  docs that the code does not keep goes in the report as a candidate for you to
+  confirm, and the map leaves it out.
 - **Rules point at tests.** Refresh, and setup's offer to deepen an area, report a test
-  that would fail if each must-level Rule broke, with `file:line`, or "no test found". A
+  that would fail if each Rule broke, with `file:line`, or "no test found". A
   mock-only test does not count. The list is in the report only, never in the map.
 - **Concept modeling.** A real-world thing and the system's record of it are separate
   Concepts when their lifecycles differ. A derived value, such as a balance, says in its

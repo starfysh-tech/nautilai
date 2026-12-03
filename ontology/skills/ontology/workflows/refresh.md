@@ -71,13 +71,12 @@ state, as setup step 6 describes.
 | Concept state the code no longer enters, or never entered | Collect an `update` that drops it from `states`, and list it in the report |
 | Behavior in code with no entity | Collect an `add` and its links, in domain terms |
 | Entity whose behavior is gone | Ask the user before removing it |
-| `Decision` or `Rule` the code contradicts | Show the text and the contradicting code; ask whether the code or the record is wrong |
+| `Decision` or `Rule` the code contradicts | Show the text and the contradicting code; ask whether the code or the record is wrong. If the record is wrong, collect an `update` or a removal. If the code is wrong, keep the Rule (it is still the promise) and list the regression in the report as a bug to fix |
 | Entity with a wrong or unclear id | Collect a `rename`; it repoints every relation |
 | Two entities of one type for the same behavior | Ask the user, then collect a `merge` into the clearer one. Move any better text from the duplicate across with an `update` first; if `merge` refuses, resolve each conflict it names. Use `"force": true` only after showing the user what it would drop |
 | Entry that serves no question | Ask the user whether a question is missing or the entry should go |
 | Rule that claims more than the code delivers | Show the Rule and the code; propose a narrower scope ("on this phone", "for the same account") and ask |
 | Rule that states a physical or outside limit the system cannot break, or a fact no believable change to the system could break | Ask the user, then move it into the definition of the Concept it limits and remove the Rule |
-| Rule with `basis: stated_by_owner` that the code now keeps | Collect an `update` that sets `basis` to `confirmed_in_code`, for the user's OK |
 | Promise in the repo's product docs that the code does not keep | List it in the report as a candidate for the user to confirm; do not add it to the map |
 | Outside system named by its product | Collect a `rename` and an `update` that name the Actor by its role and move the product name to its `aliases`; list it with the vocabulary exceptions in the report |
 | Text that `validate` flags as code-like | Collect an `update` that rewords it in domain terms. If the word is a genuine domain term, such as a product name users say, ask the user whether to add it to `text_lint_allow` in `schema.json` |
@@ -87,16 +86,14 @@ state, as setup step 6 describes.
 A code change that leaves behavior alone needs no write. Never add code details while
 updating, and leave out what is better found in the code: step flows, timing, UI,
 prices and configuration values. Merges and removals always need the user's OK. Any
-change to a Rule or Decision, including its `basis` and `reviewed`, also needs the user's
-OK; batch those into one approval. An Area's `reviewed` date, and renames and updates of
-other types, need no OK.
+change to a Rule or Decision also needs the user's OK; batch those into one approval.
+An Area's `reviewed` date, and renames and updates of other types, need no OK.
 
-When you re-check a Rule against the code, collect an `update` that sets its `reviewed`
-date to today, for that approval. When you finish an area, collect an `update` that sets the area's
-`reviewed` date to today (`{"op":"update","id":"<area>","set":{"reviewed":"YYYY-MM-DD"}}`),
-even if nothing else changed.
+When you finish an area, collect an `update` that sets the area's `reviewed` date to
+today (`{"op":"update","id":"<area>","set":{"reviewed":"YYYY-MM-DD"}}`), even if nothing
+else changed. That date also dates every Rule in the area: each one held then.
 
-For each must-level Rule in the area, look for a test that would fail if the Rule broke.
+For each Rule in the area, look for a test that would fail if the Rule broke.
 Note it with `file:line` for the report, or note "no test found". A test that only
 exercises a mock, or that would still pass with the Rule broken, does not count. This
 goes in the report only, never in the map.
@@ -145,7 +142,7 @@ Report what was added, updated, renamed, merged, and removed, which Capabilities
 `availability`, which questions' answers no longer matched their `expected` answer and
 whether the map or the behavior had changed, the `file:line` per clause of each new or
 changed `expected` answer and any edge-behavior gap, the product-doc promises and
-never-entered states left for the user to confirm, the test for each must-level Rule in the reviewed areas (with `file:line`, or
+never-entered states left for the user to confirm, the test for each Rule in the reviewed areas (with `file:line`, or
 "no test found"), which areas were marked reviewed, which areas were left unreviewed, and the
 questions and warnings still open.
 Lead with the changes. Omit categories with nothing in them.

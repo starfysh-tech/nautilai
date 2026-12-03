@@ -170,7 +170,7 @@ back. Record each one as a Capability that an Actor of kind `time` (for a schedu
 `system` (for start-up or empty-state work) uses, and set its `availability` with the
 same two questions.
 
-**A product document is not the owner's stated intent.** A README, a feature list or a
+**Record what the code does, not what a document promises.** A README, a feature list or a
 spec in the repo can promise more than the code keeps. Record what the code does. List
 each promise the code does not keep as a candidate for the user to confirm in the report;
 do not put it in the map.
@@ -315,11 +315,9 @@ digits needs an explicit `"id"`. Relate what you found with the relations
    shorten a Rule, keep its scope and, for an identity Rule, how the thing is
    recognised.
 
-   Record each Rule's provenance. Set `basis` to `confirmed_in_code` on each Rule you
-   checked in the code. Set it to `stated_by_owner` only on intent the user tells you in
-   this session that the code does not (yet) show. A promise from the repo's product
-   docs is not stated by the owner; move it to the report's candidates. Set `reviewed`
-   to today on both.
+   Keep only Rules the code keeps today. When the user states an intent the code
+   breaks, that is a known bug: list it in the report, not in the map. A promise from
+   the repo's product docs that the code does not keep goes to the report's candidates.
 
    Check every Capability's `availability` yourself in the same way. Follow the traced
    path from an entry point to the behavior. Where the path breaks, set
@@ -358,7 +356,7 @@ digits needs an explicit `"id"`. Relate what you found with the relations
    step 8 fills `answered_by`. It is not a reason to change the seed.
 5. Show the user a compact table per type: id, label, and where in the code you saw it.
    That evidence column is for this review only and is never written to the graph.
-   Show each Rule's `basis` and each Capability's `availability`, with the entry point
+   Show each Capability's `availability`, with the entry point
    you traced it from or where the path breaks. After the tables, list the merges (with any text
    `overridden` and anything a forced merge drops), then the uncertain candidates, each
    with its reason.
@@ -450,8 +448,7 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
 - the promises in the repo's product docs that the code does not keep, as candidates
   for the user to confirm, and the states the code declares but never enters
 - the `validate` warnings left after step 8, and what you did about each
-- the Rules you confirmed in the code yourself (`basis: confirmed_in_code`), and the
-  Rules that record the owner's stated intent (`basis: stated_by_owner`)
+- each intent the user stated that the code breaks, as a known bug
 - the merges made (with anything a forced merge dropped) and the uncertain candidates
   left out in step 7
 - every deliberate exception to the vocabulary rule, one per line: the term, where it
@@ -470,7 +467,7 @@ documents because of it.
 **Deepen one area.** Offer to add decisions for one area the user names, and processes
 or events only where a competency question needs them and the code alone does not make
 the behavior clear. On a yes, survey that area only with step 6's rules, then run step 7's
-review gate on the new batch. Then, for each must-level Rule in that area, name a test
+review gate on the new batch. Then, for each Rule in that area, name a test
 that would fail if the Rule broke, with `file:line`, or say "no test found". A test that
 only exercises a mock, or that would still pass with the Rule broken, does not count.
 This list goes in your report only, never in the map. Repeat for another area only when

@@ -72,13 +72,11 @@ break, such as "the device only joins 2.4 GHz networks", also goes in the defini
 the Concept it limits. "The owner never pays for a failed setup" passes the test: a
 change that charges before the setup is confirmed breaks it.
 
-A Rule records where it came from. `basis` is `confirmed_in_code` when an agent checked
-the promise in the code, or `stated_by_owner` when the user tells you, in this session,
-an intent the code does not (yet) show. A product document in the repo is not the
-owner's stated intent. A promise in such a document that the code does not keep goes in
-your report as a candidate for the user to confirm, not into the map. `reviewed` is the
-date (YYYY-MM-DD) the Rule was last checked. When you answer from the map, treat a
-`stated_by_owner` Rule as intent, not as proof of current behavior.
+Every Rule in the map is a promise the code keeps today, as of its area's `reviewed`
+date. Write a Rule only after you confirm it in the code. When the user states an intent
+the code breaks, that is a known bug: put it in your report, not into the map. A promise
+in a product document in the repo that the code does not keep also goes in your report,
+as a candidate for the user to confirm.
 
 Every Rule says where it holds when it does not hold everywhere, for example "on this
 phone" or "for the same account". Claiming more than the code delivers is an error: "the
@@ -174,16 +172,14 @@ Python 3.10+ and nothing else. It finds the store at `$ONTOLOGY_DIR`, else
 3. **Treat it as a map, not as proof.** The graph says what the system should do; the
    code says what it does. The map cannot tell you where behavior lives, so find the
    code yourself, and cite it as `file:line` from the code, never from the graph. A Rule
-   with `basis: stated_by_owner` is intent; check the code before you say it holds. A
+   held when its area was last reviewed; check the code before you say it still holds. A
    Capability whose `availability` is `built_not_reachable` or `planned` is not
    something an actor can use today. A `stubbed` Capability can be started, but its
    outcome is a placeholder or empty. Say so when you mention either.
 4. **Check the rules before you finish.** For each capability or concept the task
-   changed, run `rules --id <id>`; each Rule shows its `basis` and `reviewed` date. In
-   your final message, say in one line per must-level Rule whether the change keeps it,
-   with `file:line` evidence from the code. A `stated_by_owner` Rule is intent: say
-   whether the change moves the code toward it or away from it, not that it already
-   holds. If a Rule no longer holds, stop and ask the user before you finish.
+   changed, run `rules --id <id>`. In your final message, say in one line per Rule
+   whether the change keeps it, with `file:line` evidence from the code. If a Rule no
+   longer holds, stop and ask the user before you finish.
 5. **Write back what the task taught you.** Apply these and list them in your final
    message:
    - a new entity or relation for behavior you confirmed in code, described in domain
@@ -231,7 +227,7 @@ found in the code. Read the code; do not grow the map to cover it.
 | `find [--type T] [--where JSON] [--text S]` | Search entities. Each `--text` hit carries `matched`, the property that matched |
 | `get --id ID` | One entity with incoming and outgoing relations |
 | `neighbors --id ID [--rel R] [--direction in\|out\|both] [--depth N]` | Walk the graph, showing each link's props (`--dir` still works) |
-| `rules --id ID` | The Rules that apply to an entity, each with its `basis`, `reviewed` date and `via`: on it directly, on a concept it changes or reads, on its area or an ancestor area, or on an `is_a` ancestor |
+| `rules --id ID` | The Rules that apply to an entity, each with its `id`, `statement` and `via`: on it directly, on a concept it changes or reads, on its area or an ancestor area, or on an `is_a` ancestor |
 | `questions list` | The competency questions, numbered, with `answered_by`, `expected` and `status` |
 | `questions add --text T [--answered-by a,b] [--expected E] [--status answered\|out_of_scope]` | Add a question |
 | `questions update --n N [--text T] [--answered-by a,b] [--expected E] [--status answered\|out_of_scope\|open]` | Change question N |
@@ -309,7 +305,7 @@ absent; a truncated last line is ignored with a warning.
 {"op":"add","type":"Concept","props":{"name":"Order","definition":"A customer's request to buy items","states":["placed","paid","refunded"]}}
 {"op":"add","type":"Concept","props":{"name":"Cust","definition":"A person or business that buys from us"}}
 {"op":"add","type":"Concept","props":{"name":"Client","definition":"A person or business that buys from us"}}
-{"op":"add","type":"Rule","props":{"name":"Refund at most what was paid","statement":"A refund never exceeds the amount paid for the order","severity":"must"}}
+{"op":"add","type":"Rule","props":{"name":"Refund at most what was paid","statement":"A refund never exceeds the amount paid for the order"}}
 {"op":"link","from":"cap:refund-an-order","rel":"part_of","to":"area:billing"}
 {"op":"link","from":"actor:support-agent","rel":"uses","to":"cap:refund-an-order"}
 {"op":"link","from":"cap:refund-an-order","rel":"changes","to":"term:order","props":{"from_state":"paid","to_state":"refunded"}}

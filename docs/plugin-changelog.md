@@ -33,6 +33,15 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
   self-checks the vocabulary; the subagent decision rests on a pre-survey count of areas; and
   setup says the dry run's "coverage is unchecked" warning is expected before questions are
   answered. See [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+- **ontology**: five template properties carried no information across both graded runs, so
+  they are gone. All 18 Rules had `basis: confirmed_in_code` and `severity: must`, so neither
+  ever told an agent anything, and "one line per must-level Rule" meant one line per Rule. A
+  Rule's own `reviewed` date repeated its Area's, and no run ever filled a Capability's
+  `inputs` or `outcomes`. The owner-stated basis also invited the map to hold promises the
+  code breaks; now every Rule in the map is a promise the code keeps today, as of its area's
+  `reviewed` date, and an intent the user states that the code breaks goes in the report as a
+  known bug. `rules --id` returns each Rule's id, statement and `via`. Existing stores keep
+  the old fields and stay valid. See [the skill](../ontology/skills/ontology/SKILL.md).
 
 ## 2026-12-02
 

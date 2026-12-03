@@ -40,8 +40,6 @@
       "properties": {
         "name": {"type": "string"},
         "summary": {"type": "string"},
-        "inputs": {"type": "array"},
-        "outcomes": {"type": "array"},
         "availability": {"enum": ["available", "stubbed", "built_not_reachable", "planned"], "description": "Whether an actor can use this today: available; stubbed (an actor can start it, but the outcome is placeholder or empty); built_not_reachable (the behavior exists but nothing in the product reaches it); planned (intended, not built)"}
       }
     },
@@ -90,10 +88,7 @@
       "properties": {
         "name": {"type": "string"},
         "statement": {"type": "string"},
-        "severity": {"enum": ["must", "should"]},
-        "rationale": {"type": "string"},
-        "basis": {"enum": ["confirmed_in_code", "stated_by_owner"], "description": "Where the rule comes from: read in the code, or stated by the owner"},
-        "reviewed": {"type": "string", "description": "When this rule was last reviewed against the code, as a date (YYYY-MM-DD)"}
+        "rationale": {"type": "string"}
       }
     },
     "Decision": {

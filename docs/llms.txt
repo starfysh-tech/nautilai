@@ -262,13 +262,14 @@ mirrored into the skill directory; that mirror does not exist yet.
   for identity, how the thing is recognised. A Rule names a mistake that would still
   compile and pass type checks; if no believable change could break it, it is a fact for
   the Concept's definition.
-- **Read a Rule's `basis`.** `confirmed_in_code` means an agent checked it in the code;
-  `stated_by_owner` is intent the user stated in a session that the code may not show
-  yet, so check the code before saying it holds. A promise in the repo's product docs is
-  not owner intent: put unkept ones in the report for the user to confirm, not in the
-  map. Record only states the code can enter. `reviewed` is the date it was last checked.
+- **Every Rule in the map is a promise the code keeps today**, as of its area's
+  `reviewed` date; check the code before saying it still holds. Write a Rule only after
+  confirming it in the code. An intent the user states that the code breaks is a known
+  bug for the report, not the map; so is a promise in the repo's product docs that the
+  code does not keep, listed for the user to confirm. Record only states the code can
+  enter. `rules --id` returns `{id, statement, via}` per Rule.
 - **Check rules before finishing a coding task.** Run `rules --id` on each capability or
-  concept you changed and say, one line per must-level Rule, whether the change keeps
+  concept you changed and say, one line per Rule, whether the change keeps
   it, with `file:line` from the code. If one no longer holds, stop and ask the user.
 - **One word, one Concept.** `aliases` are fine names; `avoid` lists banned synonyms
   (words that mean this Concept but should not be used); `distinct_from` lists
@@ -315,7 +316,7 @@ mirrored into the skill directory; that mirror does not exist yet.
   purpose, so show the list first (a schema edit is ask-user) and pass `--exclude a,b`
   for those.
 - **Rule-to-test lists live in the report.** Refresh names a test that would fail if
-  each must-level Rule broke, with `file:line`, or says "no test found"; a mock-only
+  each Rule broke, with `file:line`, or says "no test found"; a mock-only
   test does not count. Never write those into the map.
 - **The overlap report is informational.** Setup lists where the map repeats existing
   glossary or rules docs. Never link the map to those docs or import from them; the map

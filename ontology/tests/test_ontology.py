@@ -597,17 +597,18 @@ class MergeConflictTests(SeededFixture, unittest.TestCase):
 
     def test_wording_override_in_batch_but_non_string_still_blocks(self):
         self.add_purchase(definition="Other wording")
-        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"A","statement":"One","severity":"must"}')
-        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"B","statement":"Two","severity":"should"}')
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"A","statement":"One","rationale":"X"}')
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"B","statement":"Two","rationale":"Y"}')
         r = self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "merge", "from": "term:purchase", "into": "term:order"},
             {"op": "merge", "from": "rule:b", "into": "rule:a"}))["results"]
         self.assertEqual(r[0]["overridden"], [{"prop": "definition", "dup_value": "Other wording"}])
-        self.assertEqual(sorted(o["prop"] for o in r[1]["overridden"]), ["severity", "statement"])
+        self.assertEqual(sorted(o["prop"] for o in r[1]["overridden"]), ["rationale", "statement"])
         # A string KEEP lacks still blocks: it would be lost, not reworded.
         self.repo.ok("add", "--type", "Rule", "--props", '{"name":"C","statement":"Three","rationale":"Why"}')
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"D","statement":"Four"}')
         self.assertIn("property 'rationale'", self.repo.fails(
-            "apply", "--file", "-", stdin=batch({"op": "merge", "from": "rule:c", "into": "rule:a"})))
+            "apply", "--file", "-", stdin=batch({"op": "merge", "from": "rule:c", "into": "rule:d"})))
 
     def test_prop_keep_lacks_refused(self):
         self.add_purchase(states=["open"])
@@ -1259,11 +1260,9 @@ class RulesTests(SeededFixture, unittest.TestCase):
             {"op": "link", "from": "area:checkout", "rel": "part_of", "to": "area:store"},
             {"op": "add", "type": "Concept", "props": {"name": "Price", "definition": "What it costs"}},
             {"op": "link", "from": "cap:place-order", "rel": "reads", "to": "term:price"},
-            {"op": "add", "type": "Rule", "props": {"name": "Pay once", "statement": "An order is paid once",
-                                                    "severity": "must"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Pay once", "statement": "An order is paid once"}},
             {"op": "add", "type": "Rule", "props": {"statement": "Orders have an owner"}},
-            {"op": "add", "type": "Rule", "props": {"name": "Prices shown", "statement": "Prices are shown",
-                                                    "severity": "should"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Prices shown", "statement": "Prices are shown"}},
             {"op": "add", "type": "Rule", "props": {"name": "Checkout open", "statement": "Checkout is open"}},
             {"op": "add", "type": "Rule", "props": {"name": "Store legal", "statement": "The store obeys law"}},
             {"op": "add", "type": "Rule", "props": {"name": "Elsewhere", "statement": "Unrelated"}},
@@ -1275,20 +1274,12 @@ class RulesTests(SeededFixture, unittest.TestCase):
             {"op": "link", "from": "rule:store-legal", "rel": "constrains", "to": "area:store"}))
 
     def test_direct_concepts_and_areas(self):
-        self.repo.ok("update", "--id", "rule:pay-once", "--set",
-                     '{"basis":"confirmed_in_code","reviewed":"2026-11-29"}')
-        n = {"basis": None, "reviewed": None}
         self.assertEqual(self.repo.ok("rules", "--id", "cap:place-order"), [
-            {"id": "rule:pay-once", "statement": "An order is paid once", "severity": "must",
-             "basis": "confirmed_in_code", "reviewed": "2026-11-29", "via": "direct"},
-            {"id": "rule:orders-have-an-owner", "statement": "Orders have an owner", "severity": None, **n,
-             "via": "term:order"},
-            {"id": "rule:prices-shown", "statement": "Prices are shown", "severity": "should", **n,
-             "via": "term:price"},
-            {"id": "rule:checkout-open", "statement": "Checkout is open", "severity": None, **n,
-             "via": "area:checkout"},
-            {"id": "rule:store-legal", "statement": "The store obeys law", "severity": None, **n,
-             "via": "area:store"}])
+            {"id": "rule:pay-once", "statement": "An order is paid once", "via": "direct"},
+            {"id": "rule:orders-have-an-owner", "statement": "Orders have an owner", "via": "term:order"},
+            {"id": "rule:prices-shown", "statement": "Prices are shown", "via": "term:price"},
+            {"id": "rule:checkout-open", "statement": "Checkout is open", "via": "area:checkout"},
+            {"id": "rule:store-legal", "statement": "The store obeys law", "via": "area:store"}])
 
     def test_area_sees_its_ancestors_and_missing_id(self):
         self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "area:checkout")],
@@ -1551,11 +1542,11 @@ class ReviewFixTests(SeededFixture, unittest.TestCase):
             del s["types"]["Decision"]
             for r in ("governs", "supersedes"):
                 del s["relations"][r]
-            del s["types"]["Rule"]["properties"]["basis"]
+            del s["types"]["Rule"]["properties"]["rationale"]
         edit_schema(self.repo, drop)
         out = self.repo.ok("upgrade-schema", "--exclude", "Decision, governs,supersedes", "--apply")
         self.assertEqual((out["added"]["types"], out["added"]["relations"], out["added"]["properties"]),
-                         ([], [], {"Rule": ["basis"]}))
+                         ([], [], {"Rule": ["rationale"]}))
         self.assertTrue(out["valid"])
         self.assertNotIn("Decision", json.loads(schema_path(self.repo).read_text())["types"])
         self.assertIn("--exclude", self.repo.ok("upgrade-schema", "--help"))
@@ -1586,19 +1577,35 @@ class ReviewFixTests(SeededFixture, unittest.TestCase):
         self.assertEqual(self.repo.ok("questions", "list")[0]["question"], "注文とは?")
 
 
-class RuleProvenanceTests(SeededFixture, unittest.TestCase):
-    def test_basis_and_reviewed(self):
-        rule = self.repo.ok("add", "--type", "Rule", "--props", json.dumps(
-            {"name": "Pay once", "statement": "An order is paid once", "basis": "confirmed_in_code",
-             "reviewed": "2026-11-29"}))
-        self.assertEqual(rule["results"], [{"added": "rule:pay-once"}])
-        self.repo.ok("update", "--id", "rule:pay-once", "--set", '{"basis":"stated_by_owner"}')
+OLD_RULE_PROPS = {"severity": {"enum": ["must", "should"]},
+                  "basis": {"enum": ["confirmed_in_code", "stated_by_owner"]},
+                  "reviewed": {"type": "string"}}
+
+
+class DroppedPropertiesTests(SeededFixture, unittest.TestCase):
+    def test_template_drops_unused_properties(self):
+        types = json.loads(TEMPLATE.read_text())["types"]
+        self.assertEqual(sorted(types["Rule"]["properties"]), ["name", "rationale", "statement"])
+        self.assertEqual(sorted(types["Capability"]["properties"]), ["availability", "name", "summary"])
+        self.assertIn("reviewed", types["Area"]["properties"])
+        self.assertIn("property 'basis'", self.repo.fails(
+            "add", "--type", "Rule", "--props", '{"statement":"x","basis":"stated_by_owner"}'))
+
+    def test_old_store_with_rule_provenance_still_works(self):
+        edit_schema(self.repo, lambda s: s["types"]["Rule"]["properties"].update(OLD_RULE_PROPS))
+        self.repo.ok("add", "--type", "Rule", "--props", json.dumps(
+            {"name": "Pay once", "statement": "An order is paid once", "severity": "must",
+             "basis": "confirmed_in_code", "reviewed": "2026-11-29"}))
+        self.repo.ok("link", "--from", "rule:pay-once", "--rel", "constrains", "--to", "cap:place-order")
         self.assertIn("'basis' must be one of", self.repo.fails(
             "update", "--id", "rule:pay-once", "--set", '{"basis":"guessed"}'))
-        schema = json.loads(TEMPLATE.read_text())
-        reviewed = schema["types"]["Rule"]["properties"]["reviewed"]
-        self.assertEqual(reviewed["type"], "string")
-        self.assertIn("YYYY-MM-DD", reviewed["description"])
+        self.assertTrue(self.repo.ok("validate")["valid"])
+        self.assertEqual(self.repo.ok("rules", "--id", "cap:place-order"),
+                         [{"id": "rule:pay-once", "statement": "An order is paid once", "via": "direct"}])
+        self.repo.ok("upgrade-schema", "--apply")
+        kept = json.loads(schema_path(self.repo).read_text())["types"]["Rule"]["properties"]
+        self.assertEqual({p: kept[p] for p in OLD_RULE_PROPS}, OLD_RULE_PROPS)
+        self.assertTrue(self.repo.ok("validate")["valid"])
 
 
 class RulesIsATests(SeededFixture, unittest.TestCase):
@@ -1650,8 +1657,7 @@ class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
         self.path = schema_path(self.repo)
 
         def make_old(s):
-            for p in ("basis", "reviewed"):
-                del s["types"]["Rule"]["properties"][p]
+            del s["types"]["Rule"]["properties"]["rationale"]
             del s["types"]["Concept"]["properties"]["distinct_from"]
             s["types"]["Concept"]["properties"]["owner_note"] = {"type": "string"}  # user-added
             s["types"]["Concept"]["description"] = "Our own words"
@@ -1666,7 +1672,7 @@ class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
         before = self.path.read_text()
         out = self.repo.ok("upgrade-schema")
         self.assertEqual(out, {"template": "application", "applied": False, "added": {
-            "types": [], "properties": {"Concept": ["distinct_from"], "Rule": ["basis", "reviewed"]},
+            "types": [], "properties": {"Concept": ["distinct_from"], "Rule": ["rationale"]},
             "relations": ["supersedes"], "relation_properties": {"changes": ["to_state"]},
             "summary_types": ["Actor", "Capability", "Rule"], "enum_values": {}}})
         self.assertEqual(self.path.read_text(), before)
@@ -1679,13 +1685,13 @@ class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
         self.assertEqual(concept["description"], "Our own words")
         self.assertEqual(concept["properties"]["owner_note"], {"type": "string"})
         self.assertIn("banned synonyms", concept["properties"]["avoid"]["description"])
-        self.assertIn("basis", s["types"]["Rule"]["properties"])
+        self.assertIn("rationale", s["types"]["Rule"]["properties"])
         # The old string type on from_state is left as it is; the engine tolerates it.
         self.assertEqual(s["relations"]["changes"]["properties"]["from_state"], {"type": "string"})
         self.assertIn("to_state", s["relations"]["changes"]["properties"])
         self.assertEqual(s["summary_types"], ["Area", "Actor", "Capability", "Rule"])
         self.assertEqual((s["competency_questions"], s["text_lint_allow"]), (["Who pays?"], ["FooBarBaz"]))
-        self.repo.ok("add", "--type", "Rule", "--props", '{"statement":"x","basis":"stated_by_owner"}')
+        self.repo.ok("add", "--type", "Rule", "--props", '{"statement":"x","rationale":"why"}')
         text = self.path.read_text()
         again = self.repo.ok("upgrade-schema", "--apply")
         self.assertFalse(again["applied"])
