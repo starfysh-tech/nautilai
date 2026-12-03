@@ -911,7 +911,26 @@ class CompetencyAnswerTests(SeededFixture, unittest.TestCase):
         self.set_questions(["Who can refund?"])
         _, out = validate_out(self.repo)
         self.assertFalse(any("not covered" in w for w in out["warnings"]))
-        self.assertTrue(any("coverage of" in w and "unchecked" in w for w in out["warnings"]))
+        self.assertIn("no competency question has answered_by, so coverage of 7 Concept/Capability/Rule "
+                      "entities is unchecked (expected before questions are answered)", out["warnings"])
+
+    def test_rule_on_area_or_its_ancestor_covers_its_capabilities(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Area", "props": {"name": "Shop", "responsibility": "Everything sold"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Shop rule", "statement": "Prices include tax"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Wishlist", "summary": "Save for later"}},
+            {"op": "link", "from": "area:checkout", "rel": "part_of", "to": "area:shop"},
+            {"op": "link", "from": "rule:shop-rule", "rel": "constrains", "to": "area:shop"},
+            {"op": "link", "from": "cap:wishlist", "rel": "part_of", "to": "area:shop"},
+            {"op": "link", "from": "cap:browse", "rel": "part_of", "to": "area:checkout"}))
+        self.set_questions([{"question": "What applies to prices?", "answered_by": ["rule:shop-rule"]}])
+        w = "\n".join(validate_out(self.repo)[1]["warnings"])
+        # cap:wishlist via its own area; cap:browse and cap:place-order via an ancestor area.
+        for eid in ("cap:wishlist", "cap:browse", "cap:place-order"):
+            self.assertNotIn(f"{eid}: not covered", w)
+        self.assertIn("term:island: not covered by any competency question (not in an answered_by, nor one hop "
+                      "from an entity that is, nor in an area constrained by a rule that is)", w)
+        self.assertIn("term:cart: not covered", w)  # a concept, not part_of any area
 
     def test_summary_markers_and_rules(self):
         self.set_questions([
@@ -1649,7 +1668,7 @@ class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
         self.assertEqual(out, {"template": "application", "applied": False, "added": {
             "types": [], "properties": {"Concept": ["distinct_from"], "Rule": ["basis", "reviewed"]},
             "relations": ["supersedes"], "relation_properties": {"changes": ["to_state"]},
-            "summary_types": ["Actor", "Capability", "Rule"]}})
+            "summary_types": ["Actor", "Capability", "Rule"], "enum_values": {}}})
         self.assertEqual(self.path.read_text(), before)
 
     def test_apply_is_additive_then_a_no_op(self):
@@ -1697,8 +1716,11 @@ class AvailabilityAndActorAliasTests(SeededFixture, unittest.TestCase):
             {"op": "add", "type": "Capability", "props": {"name": "Reorder", "summary": "Buy the last order again",
                                                           "availability": "built_not_reachable"}},
             {"op": "add", "type": "Capability", "props": {"name": "Track order", "summary": "See where it is",
-                                                          "availability": "available"}}))
+                                                          "availability": "available"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Gift wrap", "summary": "Wrap it",
+                                                          "availability": "stubbed"}}))
         text = self.repo.ok("summary")
+        self.assertIn("- `cap:gift-wrap` Gift wrap: Wrap it [stubbed]\n", text)
         self.assertIn("- `cap:gift-cards` Gift cards: Pay with a gift card [planned]\n", text)
         self.assertIn("- `cap:reorder` Reorder: Buy the last order again [built, not reachable]\n", text)
         self.assertIn("- `cap:track-order` Track order: See where it is\n", text)
@@ -1716,6 +1738,31 @@ class AvailabilityAndActorAliasTests(SeededFixture, unittest.TestCase):
         self.assertEqual(out["added"]["properties"], {"Actor": ["aliases"], "Capability": ["availability"]})
         self.assertTrue(out["valid"])
         self.repo.ok("update", "--id", "cap:place-order", "--set", '{"availability":"planned"}')
+
+    def test_upgrade_schema_extends_a_strict_subset_enum(self):
+        old = ["available", "built_not_reachable", "planned"]
+        edit_schema(self.repo, lambda s: s["types"]["Capability"]["properties"]["availability"].__setitem__(
+            "enum", list(old)))
+        self.assertIn("must be one of", self.repo.fails("update", "--id", "cap:place-order", "--set",
+                                                        '{"availability":"stubbed"}'))
+        dry = self.repo.ok("upgrade-schema")
+        self.assertEqual(dry["added"]["enum_values"], {"Capability.availability": ["stubbed"]})
+        self.assertFalse(dry["applied"])
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertEqual((out["applied"], out["valid"]), (True, True))
+        enum = json.loads(schema_path(self.repo).read_text())["types"]["Capability"]["properties"]["availability"]["enum"]
+        self.assertEqual(enum, old + ["stubbed"])  # existing order kept, new values appended
+        self.repo.ok("update", "--id", "cap:place-order", "--set", '{"availability":"stubbed"}')
+        self.assertFalse(self.repo.ok("upgrade-schema")["added"]["enum_values"])
+
+    def test_upgrade_schema_leaves_a_diverged_enum_alone(self):
+        mine = ["available", "retired"]
+        edit_schema(self.repo, lambda s: s["types"]["Capability"]["properties"]["availability"].__setitem__(
+            "enum", list(mine)))
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertEqual(out["added"]["enum_values"], {})
+        enum = json.loads(schema_path(self.repo).read_text())["types"]["Capability"]["properties"]["availability"]["enum"]
+        self.assertEqual(enum, mine)
 
     def test_actor_aliases_take_part_in_vocabulary_and_merge(self):
         self.repo.ok("apply", "--file", "-", stdin=batch(

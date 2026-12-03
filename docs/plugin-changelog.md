@@ -14,6 +14,26 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-12-03
+
+- **ontology**: a second clean run on the same macOS contacts app, graded by an auditor, fixed
+  the overclaiming but overcorrected. Account linking (a placeholder sign-in that stores a fake
+  account) and sync (which records an empty run because no service is attached) are on screen
+  and can be started, yet the map called them not reachable, because the guidance itself gave
+  "a sign-in that is only a placeholder" as an example of not reachable. That example was
+  wrong. A Capability's `availability` now has a fourth value, `stubbed`, for behavior an actor
+  can start whose outcome is a placeholder or empty, and setup decides it with two questions:
+  can an actor start it, and does it give its real outcome? The run also recorded that deleted
+  contacts stay gone, while the app seeds sample contacts again at every launch with an empty
+  list, because nothing told agents to look for behavior no one asks for. The survey now
+  checks launch, scheduled and empty-state work and records it as a Capability used by a time
+  or system Actor. Smaller fixes from the same run: the marker that `summary` adds was also
+  being written into Capability text, so it showed twice; `avoid` held words that name other
+  things ("password" on a credential) and aliases held format names (CSV, vCard), so setup now
+  self-checks the vocabulary; the subagent decision rests on a pre-survey count of areas; and
+  setup says the dry run's "coverage is unchecked" warning is expected before questions are
+  answered. See [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+
 ## 2026-12-02
 
 - **ontology**: an auditor graded a clean setup run on a macOS contacts app and found the map

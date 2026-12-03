@@ -21,7 +21,7 @@ Expect the schema and the wizard's steps to change.
 
 | Command | What it does |
 |---|---|
-| `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions and the core Concept names, survey the repo for a skeleton map and check whether an actor can reach each capability, approve the seed, check that the map answers each question and record the expected answer after confirming each clause in the code, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
+| `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions and the core Concept names, survey the repo for a skeleton map and set each capability's availability from a traced path, approve the seed, check that the map answers each question and record the expected answer after confirming each clause in the code, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
 | `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, report a test for each must-level Rule (or "no test found"), and mark each area reviewed |
 | `/ontology <question>` | Answer from the map, e.g. "how does checkout work", "who can refund an order", "what depends on billing" |
 
@@ -42,13 +42,23 @@ X", "where is X handled", "how does X work".
   and config, so the map leaves them out. It still stands alone: it never links to the
   repo's docs or code.
 - **Reachability.** The map records what the system should do, and each Capability
-  says whether an actor can use it today: its `availability` is `available`,
-  `built_not_reachable` (the code exists but nothing in the product leads to it), or
-  `planned`. Before the wizard marks a Capability `available`, it traces the behavior
-  from an entry point such as an app launch, a route, or a command. `summary` marks the
-  others `[built, not reachable]` or `[planned]`, and the map never describes their
-  outcome as something an actor gets today. Refresh re-checks availability in each area
-  it reviews.
+  says whether an actor can use it today. Its `availability` comes from two questions.
+  Can an actor start it from the product, through an entry point such as an app launch,
+  a screen, a route, or a command? If not, it is `built_not_reachable` (the code exists)
+  or `planned` (not built). If so, does it produce its real outcome? Then it is
+  `available`; if the outcome is a placeholder, a fake, or empty, it is `stubbed`. A
+  placeholder sign-in you can press is `stubbed`; a service nothing constructs is
+  `built_not_reachable`. The `summary` command marks each Capability that is not
+  `available` with `[stubbed]`, `[built, not reachable]`, or `[planned]`; the marker is
+  never written into a Capability's own `summary` text. The map never describes a real
+  outcome an actor does not get today, and an expected answer names a stubbed outcome for
+  what it is. Refresh re-checks availability in each area it reviews.
+- **Behavior no one asks for.** The survey looks at what happens at launch, on a
+  schedule, and on an empty state, such as seeding sample data, cleanup, migrations, or
+  a background refresh. Each one is a Capability that an Actor of kind `time` or
+  `system` uses, with its availability, and an expected answer about deletion or
+  persistence accounts for it: an app that seeds sample contacts again whenever the list
+  is empty does not delete them for good.
 - **Competency questions.** The wizard first drafts 5–10 questions the map must answer
   for an agent in this repo, such as "Who can refund an order?" or "What data never
   leaves the phone?". Questions about step order, timing, UI, or settings are left out.
@@ -70,16 +80,23 @@ X", "where is X handled", "how does X work".
   their `aliases`, `avoid` (banned synonyms, such as "client" for Customer) and
   `distinct_from` (words that sound related but mean something else, as `"word: how it
   differs"`). You agree the list, and every survey subagent names things from it, so
-  parallel surveys do not invent duplicates. Each `find --text` hit says which property
-  `matched`, so a hit on an alias or an `avoid` word is visible.
+  parallel surveys do not invent duplicates. Before you see the list, and again at the
+  seed review, the wizard checks that each `avoid` word means that same Concept and moves
+  a word that names something else (such as "password" on a credential) to
+  `distinct_from`. Format and file-type names, such as CSV or vCard, are not aliases.
+  Each `find --text` hit says which property `matched`, so a hit on an alias or an
+  `avoid` word is visible.
 - **Warnings.** A write, whether a single command or `apply` (dry run or real), returns
   only the warnings it introduced; `validate` lists every warning in the graph.
   `validate` errors on an `answered_by` id that does not exist, and warns
   (exit 0) about open questions, answered questions with no `expected` answer,
   Capabilities with no area, Rules that constrain nothing, Concepts, Capabilities,
-  or Rules that serve no question, a term that names two entries (Concepts, or Actors
+  or Rules that serve no question (an entry in an area that an answering Rule
+  constrains counts as served, as `rules --id` walks areas), a term that names two entries (Concepts, or Actors
   through their `aliases`) or names one and is in a Concept's `avoid`, and free text that looks like code (a file name, a path, `::`, a
-  call, a camelCase identifier, a URL). A genuine domain term, such as a product name
+  call, a camelCase identifier, a URL). Until the wizard fills `answered_by`, a dry
+  run warns that coverage is unchecked "(expected before questions are answered)";
+  that warning is expected. A genuine domain term, such as a product name
   kept as an approved vocabulary exception, can be listed in `text_lint_allow` in
   `schema.json` to silence that warning.
 - **Rules are scoped promises.** A Rule is a business promise the system can break, such
@@ -136,7 +153,8 @@ X", "where is X handled", "how does X work".
   `sources` field. The `empty` template starts with no types. Either way, `schema.json`
   belongs to the repo and can be edited; `validate` re-checks the graph after an edit.
   Older stores: `upgrade-schema` adds new template fields (`--apply` writes them, with
-  your OK), such as a Capability's `availability`; nothing is removed. It proposes every template type and relation the store
+  your OK), such as a Capability's `availability`, and new values of an existing enum,
+  such as `stubbed`, reported under `added.enum_values`; nothing is removed. It proposes every template type and relation the store
   lacks, including ones you deleted on purpose; `--exclude` skips those.
 - **Checked writes.** `scripts/ontology.py` rejects a write that names an unknown type or
   relation, misses a required property, breaks an enum, connects the wrong types, exceeds

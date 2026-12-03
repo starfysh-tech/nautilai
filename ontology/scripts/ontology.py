@@ -1344,25 +1344,31 @@ def _orphan_findings(schema: dict, g: Graph) -> list[str]:
     return warnings
 
 
+def _is_covered(g: Graph, eid: str, answered: set[str]) -> bool:
+    """In an answered_by, one hop from an entity that is, or in an area (or an ancestor of
+    one, as `rules --id` walks them) that a rule in an answered_by constrains."""
+    if eid in answered:
+        return True
+    near = {e["to"] for e in g.out_edges(eid)} | {e["from"] for e in g.in_edges(eid)}
+    if near & answered:
+        return True
+    return any(e["from"] in answered for area in _part_of_chain(g, eid) for e in g.in_edges(area, "constrains"))
+
+
 def _uncovered_findings(g: Graph, questions: list[dict]) -> list[str]:
-    """Concept/Capability/Rule entities no competency question reaches within one hop."""
+    """Concept/Capability/Rule entities no competency question reaches within one hop or
+    through a rule on their area."""
     answered = {eid for q in questions for eid in q["answered_by"] if eid in g.entities}
     covered_types = ("Concept", "Capability", "Rule")
     candidates = sorted(eid for eid, e in g.entities.items() if e["type"] in covered_types)
     if not answered:
         if candidates and questions:
             return [f"no competency question has answered_by, so coverage of {len(candidates)} "
-                    "Concept/Capability/Rule entities is unchecked"]
+                    "Concept/Capability/Rule entities is unchecked (expected before questions are answered)"]
         return []
-    warnings = []
-    for eid in candidates:
-        if eid in answered:
-            continue
-        near = {e["to"] for e in g.out_edges(eid)} | {e["from"] for e in g.in_edges(eid)}
-        if not near & answered:
-            warnings.append(f"{eid}: not covered by any competency question "
-                            "(not in an answered_by, nor one hop from an entity that is)")
-    return warnings
+    return [f"{eid}: not covered by any competency question (not in an answered_by, nor one hop "
+            "from an entity that is, nor in an area constrained by a rule that is)"
+            for eid in candidates if not _is_covered(g, eid, answered)]
 
 
 def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[list[str], list[str]]:
@@ -1827,7 +1833,8 @@ def _summary_question_lines(questions: list[dict]) -> list[str]:
 
 
 # What summary appends to a capability's line for each `availability`; nothing when available or unset.
-AVAILABILITY_MARKERS = {"built_not_reachable": " [built, not reachable]", "planned": " [planned]"}
+AVAILABILITY_MARKERS = {"stubbed": " [stubbed]", "built_not_reachable": " [built, not reachable]",
+                        "planned": " [planned]"}
 
 
 def availability_marker(e: dict) -> str:
@@ -1967,6 +1974,33 @@ def _add_template_section(current: dict, section, skip: set[str], added_names: l
             added_props[name] = new
 
 
+def _extend_enum(cur_pdef, tpl_pdef) -> list:
+    """Append, in template order, the values a template enum adds when it is a strict
+    superset of the store's; returns them. Existing values are never removed or reordered."""
+    if not isinstance(cur_pdef, dict) or not isinstance(tpl_pdef, dict):
+        return []
+    cur, tpl = cur_pdef.get("enum"), tpl_pdef.get("enum")
+    if not isinstance(cur, list) or not isinstance(tpl, list) or not all(v in tpl for v in cur):
+        return []
+    new = [v for v in tpl if v not in cur]
+    cur.extend(new)
+    return new
+
+
+def _extend_type_enums(types: dict, tpl_types, skip: set[str], added: dict) -> None:
+    """For each existing property of an existing type, extend its enum to the template's
+    when the template's is a strict superset; listed under added as "Type.prop"."""
+    for t, tdef in (tpl_types or {}).items():
+        cur = types.get(t)
+        if t in skip or not isinstance(cur, dict) or not isinstance(cur.get("properties"), dict):
+            continue
+        tpl_props = tdef.get("properties") if isinstance(tdef, dict) else None
+        for p, pdef in (tpl_props or {}).items():
+            new = _extend_enum(cur["properties"].get(p), pdef)
+            if new:
+                added[f"{t}.{p}"] = new
+
+
 def _add_template_summary_types(raw: dict, tpl: dict, skip: set[str], added: dict) -> None:
     summary = raw.get("summary_types")
     if isinstance(tpl.get("summary_types"), list) and (summary is None or isinstance(summary, list)):
@@ -1981,13 +2015,15 @@ def _add_template_summary_types(raw: dict, tpl: dict, skip: set[str], added: dic
 
 def upgrade_schema(store: Store, apply: bool, exclude: list[str] | None = None) -> dict:
     """Add what the store's template now declares and its schema.json lacks: types,
-    properties of existing types, relations, link properties of existing relations, and
-    summary_types entries. Strictly additive: nothing existing is removed, renamed or
-    changed, and competency questions and every user addition are left alone. Types and
-    relations named in `exclude` (and their properties and summary_types entries) are
-    skipped, for a store that dropped them on purpose."""
+    properties of existing types, relations, link properties of existing relations,
+    summary_types entries, and enum values when the template's enum is a strict superset of
+    an existing property's. Strictly additive: nothing existing is removed, renamed,
+    reordered or otherwise changed, and competency questions and every user addition are
+    left alone. Types and relations named in `exclude` (and their properties, enum values
+    and summary_types entries) are skipped, for a store that dropped them on purpose."""
     skip = set(exclude or [])
-    added: dict = {"types": [], "properties": {}, "relations": [], "relation_properties": {}, "summary_types": []}
+    added: dict = {"types": [], "properties": {}, "relations": [], "relation_properties": {}, "summary_types": [],
+                   "enum_values": {}}
     with store.lock():
         raw = store.raw_schema()
         name = raw.get("template")
@@ -1999,6 +2035,7 @@ def upgrade_schema(store: Store, apply: bool, exclude: list[str] | None = None) 
         relations = raw.setdefault("relations", {})
         _add_template_section(types, tpl.get("types"), skip, added["types"], added["properties"],
                               lambda _name, cur, tdef: _add_type_properties(cur, tdef))
+        _extend_type_enums(types, tpl.get("types"), skip, added["enum_values"])
         _add_template_section(relations, tpl.get("relations"), skip, added["relations"],
                               added["relation_properties"], _add_relation_link_props)
         _add_template_summary_types(raw, tpl, skip, added)

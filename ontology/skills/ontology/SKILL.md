@@ -30,14 +30,32 @@ words go. A good test: the entry should stay true if the code were rewritten on 
 different stack.
 
 The map records what the system should do, and each Capability says whether an actor
-can use it today. Its `availability` is `available` when an actor can reach it now,
-`built_not_reachable` when the code exists but nothing in the product leads to it, and
-`planned` when it is intended but not built. Before you set `available`, trace the
-behavior from one of the product's entry points, such as an app launch, a route or a
-command. If no path reaches it, set `built_not_reachable`. Never describe the outcome of
-a Capability that is not `available` as something the actor gets today, in a summary, a
-Rule or an expected answer. `summary` marks such a Capability `[built, not reachable]`
-or `[planned]`.
+can use it today. Its `availability` takes one of four values. Decide it with two
+questions:
+
+1. Can an actor start it from the product, through an entry point such as an app launch,
+   a screen, a route or a command? If not, set `built_not_reachable` when the code
+   exists, or `planned` when it is not built.
+2. If an actor can start it, does it produce its real outcome? If it does, set
+   `available`. If the outcome is a placeholder, a fake or empty, set `stubbed`.
+
+Trace the path from the entry point before you set `available` or `stubbed`. A
+placeholder sign-in that an actor can press, and that stores a fake account, is
+`stubbed`. A service that nothing in the product constructs is `built_not_reachable`.
+Never describe the real outcome of a Capability that is not `available` as something the
+actor gets today, in a summary, a Rule or an expected answer. Describe a stubbed outcome
+as what it is, for example "stores a placeholder account".
+
+The `summary` command marks each Capability that is not `available` with `[stubbed]`,
+`[built, not reachable]` or `[planned]`. The command adds the marker. Never write it into
+a Capability's own `summary` text, or the overview shows it twice.
+
+Some behavior starts without a person or an outside system asking for it: at launch, on
+a schedule, or when a list is empty. Seeding sample data, cleanup, migrations and a
+background refresh are examples. Record it as a Capability that an Actor of kind `time`
+(for a schedule) or `system` (for the product's own start-up or empty-state work) uses,
+with its `availability`. Such behavior can undo what an actor did, so an answer about
+deletion or persistence accounts for it.
 
 A `Rule` or `Decision` is a business promise or policy, such as who may refund an order
 or what data never leaves the device. Promises about who pays, when someone is owed
@@ -73,13 +91,18 @@ Name each thing one way. A Concept's `aliases` are other names for it that are f
 use. Its `avoid` lists banned synonyms: words that mean this Concept but should not be
 used, such as "client" on a Concept named Customer. Its `distinct_from` lists words that
 sound related but mean something else, each as `"word: how it differs"`, such as
-`"Account: the login a customer signs in with, not the customer"`. An Actor's `aliases`
-are the other names users know it by, such as an outside system's product name.
+`"Account: the login a customer signs in with, not the customer"`. Before you put a word
+in `avoid`, confirm it means this same Concept. A word that names something else, such as
+"password" on a credential, goes in `distinct_from`. A format or file-type name, such as
+CSV or vCard, is not an alias of a Concept. Leave it out, or name it in the definition
+when users choose between formats. An Actor's `aliases` are the other names users know
+it by, such as an outside system's product name.
 `validate` warns when one term names two entries (a Concept's or an Actor's name or
 alias), or names one and is in a Concept's `avoid`.
 
 Keep it small. Record what helps answer the competency questions that `summary` prints.
-A screen is not a Concept, and a timer or poller is not an Actor. Link concepts with
+A screen is not a Concept, and a timer or poller is not an Actor: the passage of time is
+one Actor of kind `time`, however many timers the code runs. Link concepts with
 `owns`, `identified_by`, `derived_from`, or `is_a`; `relates_to` is the fallback when
 none fits. Record a lifecycle step as a `changes` link with `from_state` and `to_state`.
 
@@ -153,7 +176,8 @@ Python 3.10+ and nothing else. It finds the store at `$ONTOLOGY_DIR`, else
    code yourself, and cite it as `file:line` from the code, never from the graph. A Rule
    with `basis: stated_by_owner` is intent; check the code before you say it holds. A
    Capability whose `availability` is `built_not_reachable` or `planned` is not
-   something an actor can use today; say so when you mention it.
+   something an actor can use today. A `stubbed` Capability can be started, but its
+   outcome is a placeholder or empty. Say so when you mention either.
 4. **Check the rules before you finish.** For each capability or concept the task
    changed, run `rules --id <id>`; each Rule shows its `basis` and `reviewed` date. In
    your final message, say in one line per must-level Rule whether the change keeps it,
@@ -165,8 +189,8 @@ Python 3.10+ and nothing else. It finds the store at `$ONTOLOGY_DIR`, else
    - a new entity or relation for behavior you confirmed in code, described in domain
      terms
    - a correction to an entity in the area you touched that the code contradicts,
-     including a Capability's `availability` when the task made it reachable or cut it
-     off
+     including a Capability's `availability` when the task made it reachable, cut it
+     off, or replaced a placeholder outcome with the real one
 
    Ask the user first, and never decide alone, for:
    - removing or merging an entity
@@ -184,7 +208,7 @@ The log is append-only, so every applied write is recoverable from `graph.jsonl`
 | Question | Run |
 |---|---|
 | What does the map answer, and what is still open? | `summary` (each question is marked `[answered]`, `[open]` or `[out of scope]`, with its expected answer) |
-| Can an actor use X today? | `get --id X` and read its `availability`; `summary` marks a Capability that is not `available` as `[built, not reachable]` or `[planned]` |
+| Can an actor use X today? | `get --id X` and read its `availability`; `summary` marks a Capability that is not `available` as `[stubbed]`, `[built, not reachable]` or `[planned]` |
 | What rules apply to X? | `rules --id X`: rules on X, on the concepts X changes or reads, on X's area and its ancestor areas, and on X's `is_a` ancestors, each with `via` saying why it applies |
 | Who can do X? | `neighbors --id X --rel uses --direction in` |
 | What changes concept C, and how? | `neighbors --id C --rel changes --direction in`; each link shows its `from_state` and `to_state` |
@@ -201,8 +225,8 @@ found in the code. Read the code; do not grow the map to cover it.
 
 | Command | Purpose |
 |---|---|
-| `status` | Whether a store exists, where, shared or local, counts (`records` is the number of lines in the log) |
-| `summary [--limit N]` | Markdown overview: counts by type, the main areas, actors, capabilities (each one that is not `available` marked `[built, not reachable]` or `[planned]`), the rules, and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
+| `status` | Whether a store exists, where, shared or local, counts (`records` counts the records replayed from the log; one batch line holds many) |
+| `summary [--limit N]` | Markdown overview: counts by type, the main areas, actors, capabilities (each one that is not `available` marked `[stubbed]`, `[built, not reachable]` or `[planned]`), the rules, and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
 | `types` | The schema: every type, property, and relation with its description |
 | `find [--type T] [--where JSON] [--text S]` | Search entities. Each `--text` hit carries `matched`, the property that matched |
 | `get --id ID` | One entity with incoming and outgoing relations |
@@ -221,7 +245,7 @@ found in the code. Read the code; do not grow the map to cover it.
 | `link` / `unlink --from ID --rel R --to ID [--props JSON]` | Add or remove a relation. An identical repeat is a no-op. The same link with different props replaces them: the result lists the old ones under `replaced_props` with a warning, because one link holds one set of props. A link from an entity to itself is refused |
 | `apply --file F\|- [--dry-run]` | Apply a JSONL batch; all or nothing. Both forms return only the `warnings` the batch introduces; run `validate` for the full list |
 | `validate` | Re-check the whole graph, e.g. after editing the schema. Returns `valid`, `errors` and `warnings` (see below) |
-| `upgrade-schema [--apply] [--exclude a,b]` | Compare the store's `schema.json` with its template and print what the template adds (types, properties, relations, relation props, summary types). It proposes every template type and relation the store lacks, including ones the user deleted on purpose; show the list and pass `--exclude` for those. Writes nothing without `--apply`; with it, writes the additions and reports validity. It never removes or changes an existing definition, the competency questions, or `text_lint_allow`. Ask the user before `--apply` |
+| `upgrade-schema [--apply] [--exclude a,b]` | Compare the store's `schema.json` with its template and print what the template adds (types, properties, relations, relation props, summary types, and new values of an existing enum under `added.enum_values`). It proposes every template type and relation the store lacks, including ones the user deleted on purpose; show the list and pass `--exclude` for those. Writes nothing without `--apply`; with it, writes the additions and reports validity. Beyond adding enum values, it never removes or changes an existing definition, and it never touches the competency questions or `text_lint_allow`. Ask the user before `--apply` |
 | `compact` | Rewrite the log as a snapshot; keeps original timestamps and the 5 newest backups |
 | `init --template application\|empty [--shared] [--force]` | Create the store (the wizard runs this) |
 
@@ -247,7 +271,9 @@ never by editing `schema.json` by hand. A stored question looks like this:
 `questions update --status open` reopens one. `expected` is the answer the map should
 give, in one to three sentences. Check every clause of an `expected` answer in the code
 as strictly as a Rule, including edge behavior such as undo, cancellation and failure
-partway through. When it mentions a Capability that is not `available`, it says so.
+partway through. When it mentions a Capability that is not `available`, it says so, and
+it names a stubbed outcome for what it is. An answer about deletion or persistence
+accounts for behavior no actor starts, such as sample data seeded again at launch.
 `rename`, `merge` and `remove` keep `answered_by` in
 step; a question that loses its last id goes back to open.
 
@@ -259,7 +285,10 @@ as warnings and still exits 0:
 - a Capability with no `part_of`
 - a Rule that constrains nothing
 - a Concept, Capability or Rule that serves no question: it is in no `answered_by` list
-  and not one hop from an entry that is
+  and not one hop from an entry that is. An entry also counts as covered when it sits in
+  an area, or under an ancestor area, that a Rule in an `answered_by` list constrains, as
+  `rules --id` walks areas. Before any question has `answered_by` ids, one warning says
+  coverage is unchecked "(expected before questions are answered)"
 - a term that is the name or alias of two entries (Concepts, or Actors through their
   `aliases`), or one entry's name or alias and a Concept's `avoid`
 - free text that looks like code, unless the term is in `text_lint_allow`

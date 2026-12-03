@@ -19,7 +19,8 @@ before step 7's approval.
        skip. On the user's OK, run `upgrade-schema --apply --exclude <a,b>`, naming the
        types and relations to skip; it only adds to `schema.json`. If it added
        `availability` to Capability, set it on each existing Capability during the survey
-       (step 6). Then run `summary` and skip to step 4. Keep the existing questions (`questions list`) unless the user changes them, and survey
+       (step 6). If it added new `availability` values under `added.enum_values`, such as
+       `stubbed`, re-check each existing Capability against the four values in step 6. Then run `summary` and skip to step 4. Keep the existing questions (`questions list`) unless the user changes them, and survey
        only behavior the map does not yet describe.
      - **Change sharing**: rewrite `.ontology/.gitignore` (see step 3 for both contents),
        report, and stop.
@@ -101,10 +102,16 @@ Draft the core Concepts from the same skim, about 5–15 of them, each with:
   `"Account: the login a customer signs in with, not the customer"`
 
 Put a word in `avoid` only when it means the same thing, and in `distinct_from` only when
-it means something different. One word never names two Concepts. A vendor or protocol
-term the repo's own glossary uses is a vocabulary exception; keep it only as the step 6
-guidance below allows, and note it for the report. An outside system's product name goes
-in the `aliases` of the Actor named for its role, not on a Concept.
+it means something different. One word never names two Concepts. A format or file-type
+name, such as CSV or vCard, is not an alias of a Concept. Leave it out, or name it in the
+definition when users choose between formats. A vendor or protocol term the repo's own
+glossary uses is a vocabulary exception; keep it only as the step 6 guidance below
+allows, and note it for the report. An outside system's product name goes in the
+`aliases` of the Actor named for its role, not on a Concept.
+
+Self-check before you show the list: for each `avoid` word, confirm it means this same
+Concept, and move any word that names something else (such as "password" on a
+credential, or "merge" on a conflict resolution) to `distinct_from`.
 
 When adding to an existing store, start from the Concepts already in it (`find --type
 Concept`) and draft only the new ones.
@@ -135,15 +142,33 @@ endpoints, or queues, in any property, name, or summary. Name outside systems by
 `aliases`. The code is where you learn the behavior; it is not what you record. Ask of every candidate: would this still be true if the code were
 rewritten on a different stack? If not, rewrite it or drop it.
 
-**Check that an actor can reach each Capability.** The map records what the system
-should do, and each Capability says whether an actor can use it today. Before you set
-`availability: available`, trace the behavior from one of the product's entry points,
-such as an app launch, a route or a command, to the code that does it. If nothing
-reaches it, set `built_not_reachable`: a sync with no providers, a service nothing
-calls, or a sign-in that is only a placeholder. If it is intended but not built, set
-`planned`. A recorded choice that the code never applies is not `available` either.
-Never describe the outcome of a Capability that is not `available` as something the
-actor gets today. Note each path you traced, or the break in it, for the review.
+**Set each Capability's `availability` from a traced path.** The map records what the
+system should do, and each Capability says whether an actor can use it today. Decide
+with two questions:
+
+1. Can an actor start it from the product, through an entry point such as an app launch,
+   a screen, a route or a command? Trace the path to the code that does it. If no path
+   reaches it, set `built_not_reachable`, or `planned` when it is not built. A service
+   that nothing in the product constructs is `built_not_reachable`.
+2. If an actor can start it, does it produce its real outcome? If it does, set
+   `available`. If the outcome is a placeholder, a fake or empty, set `stubbed`. A
+   placeholder sign-in that an actor can press, and that stores a fake account, is
+   `stubbed`. So is a sync an actor can start that records an empty run because no
+   service is attached.
+
+A recorded choice that the code never applies is not `available` either. Never describe
+the real outcome of a Capability that is not `available` as something the actor gets
+today. Describe a stubbed outcome as what it is. Never write a marker such as
+`[stubbed]` into a Capability's `summary` text; the `summary` command adds it. Note each
+path you traced, or the break in it, for the review.
+
+**Look for behavior no one asks for.** Check what happens at launch, on a schedule,
+and when a list or store is empty: seeding sample data, cleanup, migrations, a
+background refresh. Such behavior can undo what an actor did. For example, an app that
+inserts sample contacts at every launch when the list is empty brings deleted contacts
+back. Record each one as a Capability that an Actor of kind `time` (for a schedule) or
+`system` (for start-up or empty-state work) uses, and set its `availability` with the
+same two questions.
 
 **A product document is not the owner's stated intent.** A README, a feature list or a
 spec in the repo can promise more than the code keeps. Record what the code does. List
@@ -186,7 +211,7 @@ answer a competency question. If a candidate answers none, leave it out.
 |---|---|---|
 | Area | Groups of behavior that share one responsibility | README, top-level structure, how code is split by domain |
 | Actor | Who triggers behavior or is acted on: roles, outside systems | Auth roles and permissions, inbound handlers, outbound clients |
-| Capability | What an actor can do or get, as an outcome, and whether an actor can reach it today | Entry points (app launch, routes, commands, UI screens), traced to the code that does the work. A README feature list says what is intended, not what is reachable |
+| Capability | What an actor can do or get, as an outcome, and whether an actor can reach it today and get its real outcome; also what runs at launch, on a schedule or on an empty state | Entry points (app launch, routes, commands, UI screens), traced to the code that does the work. A README feature list says what is intended, not what is reachable |
 | Concept | The things the domain deals with, what they mean, the states the code can enter | Models and schemas, status fields and the code that sets them, glossaries, recurring names |
 | Rule | Business promises and policies that must always or never hold (see above) | Validations, guards, permission checks, constraints, tests named for a rule |
 
@@ -212,7 +237,8 @@ its first review.
 - Do not create a Capability and a Process with the same name.
 - A screen or other UI element is not a Concept. Record the domain thing it shows.
 - An actor is a role or an outside system that wants something or acts. A timer or
-  poller is not an Actor. Neither is a network or other infrastructure the user only
+  poller is not an Actor; the passage of time is one Actor of kind `time`, however many
+  timers the code runs. Neither is a network or other infrastructure the user only
   uses, unless it acts on the system.
 - Keep a real-world thing and the system's record of it as separate Concepts when
   their lifecycles differ, for example a physical device and the owner's saved entry for
@@ -255,8 +281,10 @@ its first review.
   word is a vocabulary exception, such as a product name users say, propose adding it
   to `text_lint_allow` in `schema.json` instead, and note it for the report.
 
-For a repo with more than three areas, give each area to its own read-only `Explore`
-subagent in parallel. Hand each one this section, the competency questions, the agreed
+Decide whether to use subagents before the survey, from a quick count of candidate
+areas: the top-level product features in the README and the code's main modules. This
+count is an estimate; the survey settles the real Areas. When the count is more than
+three, give each candidate area to its own read-only `Explore` subagent in parallel. Hand each one this section, the competency questions, the agreed
 vocabulary from step 5, its share of the entry budget, the schema (run `ontology.py types`), and the batch format from
 `SKILL.md`. Ask each for candidate ops as JSONL, the code evidence for each candidate
 (for the review only), with the path from an entry point for each Capability, and a
@@ -295,8 +323,12 @@ digits needs an explicit `"id"`. Relate what you found with the relations
 
    Check every Capability's `availability` yourself in the same way. Follow the traced
    path from an entry point to the behavior. Where the path breaks, set
-   `built_not_reachable`, and reword any summary or Rule that describes its outcome as
-   something an actor gets today.
+   `built_not_reachable`. Where the path holds but the outcome is a placeholder, a fake
+   or empty, set `stubbed`. Reword any summary or Rule that describes a real outcome the
+   actor does not get today, and remove any marker written into a `summary`.
+
+   Check the vocabulary once more: each `avoid` word means its own Concept, and no
+   format or file-type name sits in `aliases`.
 3. Write the candidate batch to `.ontology/seed.jsonl`, including the Concepts agreed
    in step 5 with their `aliases`, `avoid` and `distinct_from`.
 4. Run `ontology.py apply --file .ontology/seed.jsonl --dry-run`. Fix mechanical
@@ -320,6 +352,10 @@ digits needs an explicit `"id"`. Relate what you found with the relations
    warnings it introduces; run `validate` for the full list. Reword any text flagged as code-like, and fix any term reported as naming
    two Concepts or as one Concept's name and another's `avoid`. Edit `seed.jsonl` and
    dry-run again until the warnings left are ones you mean to keep.
+
+   The dry run also warns that coverage is unchecked "(expected before questions are
+   answered)", because `answered_by` is still empty. That warning is expected until
+   step 8 fills `answered_by`. It is not a reason to change the seed.
 5. Show the user a compact table per type: id, label, and where in the code you saw it.
    That evidence column is for this review only and is never written to the graph.
    Show each Rule's `basis` and each Capability's `availability`, with the entry point
@@ -354,10 +390,13 @@ Check that the map answers what it was built for.
    - failure partway through: what is kept and what is reported
    - repeats and duplicates
    - empty input
+   - deletion and persistence: whether behavior no one asks for, such as seeding at
+     launch or on an empty list, brings data back
 
    If the code's behavior on an edge is a bug against the intent, write the actual
    behavior in `expected` and list the gap in the report. When the answer mentions a
-   Capability that is not `available`, say so in the answer. Record it with
+   Capability that is not `available`, say so in the answer, and describe a stubbed
+   outcome as what it is ("stores a placeholder account"). Record it with
    `ontology.py questions update --n <N> --answered-by <id,id> --expected "<answer>"
    --status answered`. Refresh compares the map against this answer later.
 5. If a question's answer is better found in the code or config (a step flow, a timing,
@@ -404,8 +443,10 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
   its clauses
 - each gap where the code's edge behavior is a bug against the intent, with the actual
   behavior the expected answer records
-- each Capability that is not `available`, marked `built_not_reachable` or `planned`,
-  with where the path from an entry point breaks
+- each Capability that is not `available`, marked `stubbed`, `built_not_reachable` or
+  `planned`, with where the path from an entry point breaks or what placeholder outcome
+  it gives
+- each Capability an Actor of kind `time` or `system` uses, with when it runs
 - the promises in the repo's product docs that the code does not keep, as candidates
   for the user to confirm, and the states the code declares but never enters
 - the `validate` warnings left after step 8, and what you did about each

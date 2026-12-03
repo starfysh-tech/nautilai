@@ -30,9 +30,11 @@ the user deleted on purpose. If `added` is empty, go on. Otherwise show the addi
 the user and ask which to skip; a schema edit is theirs to approve. On their OK, run
 `ontology.py upgrade-schema --apply --exclude <a,b>`, naming the types and relations to
 skip, and check that it reports the store valid. It only
-adds; it never removes or changes an existing definition, the competency questions, or
-`text_lint_allow`. If it added `availability` to Capability, add every area to the
-review list in step 3, so each Capability gets its `availability` set.
+adds: it can extend an existing enum with new template values, reported under
+`added.enum_values`, but it never removes or changes an existing definition, and it never
+touches the competency questions or `text_lint_allow`. If it added `availability` to
+Capability, or added new `availability` values such as `stubbed`, add every area to the
+review list in step 3, so each Capability gets its `availability` set or re-checked.
 
 ## 3. Choose what to review
 
@@ -54,13 +56,18 @@ Propose the list and confirm it with the user before reviewing.
 
 For each area, run `ontology.py neighbors --id <area> --depth 2`, then read the code that
 serves it and compare what the code does with what the map says. Re-check the
-`availability` of each Capability in the area by tracing it from an entry point.
+`availability` of each Capability in the area with the two questions in `SKILL.md`: can
+an actor start it from an entry point, and does it then produce its real outcome? Look
+for behavior no one asks for, such as work at launch, on a schedule or on an empty
+state, as setup step 6 describes.
 
 | Finding | Do |
 |---|---|
 | Map matches the code | Nothing |
 | Entity wrong in a detail | Collect an `update` |
-| Capability whose `availability` changed: an actor can now reach it, or nothing reaches it any more | Trace it from an entry point (an app launch, a route, a command) and collect an `update` to `available`, `built_not_reachable` or `planned`. Reword any summary, Rule or `expected` answer that describes a non-available outcome as something the actor gets today |
+| Capability whose `availability` changed between any of `available`, `stubbed`, `built_not_reachable` and `planned`: an actor can now reach it, nothing reaches it any more, or a stubbed outcome became real (`available`) | Trace it from an entry point (an app launch, a screen, a route, a command) and collect an `update` to the new value. Reword any summary, Rule or `expected` answer that describes a real outcome the actor does not get today, or that still calls a now-real outcome a placeholder |
+| Capability `summary` text that carries a marker such as `[stubbed]` | Collect an `update` that removes it; the `summary` command adds the marker |
+| Behavior at launch, on a schedule or on an empty state with no entity | Collect an `add` of a Capability that an Actor of kind `time` or `system` uses, with its `availability` and links |
 | Concept state the code no longer enters, or never entered | Collect an `update` that drops it from `states`, and list it in the report |
 | Behavior in code with no entity | Collect an `add` and its links, in domain terms |
 | Entity whose behavior is gone | Ask the user before removing it |
@@ -115,8 +122,9 @@ alone, without the code, and compare your answer with its `expected` answer.
 Verify every new or changed `expected` answer as setup step 8 does: confirm each clause
 in the code, check the edge behavior the question touches (undo or revert, cancellation
 or stop, failure partway through, repeats and duplicates, empty input), and list the
-`file:line` per clause in the report. If the code's edge behavior is a bug against the
-intent, write the actual behavior and list the gap in the report.
+`file:line` per clause in the report. An answer about deletion or persistence accounts
+for behavior no one asks for, such as seeding at launch. If the code's edge behavior is a
+bug against the intent, write the actual behavior and list the gap in the report.
 
 Where the entries that answer a question moved, propose the new ids with
 `questions update --n <N> --answered-by <id,id>`. For an `[open]` question, fill the gap
