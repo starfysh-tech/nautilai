@@ -14,6 +14,68 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-12-03
+
+- **ontology**: a third clean run on the same macOS contacts app scored 8 of 10 expected
+  answers correct and 2 partial, with none wrong, and every remaining miss traced to a gap in
+  the guidance. Two expected answers stated facts no entry in their `answered_by` held, so
+  refresh could never find those answers in the map; every clause of an expected answer must
+  now be stated in an entry it lists. A reachable "Reset Fixtures" menu command was left out
+  because no question needed it, though an agent could mistake it for wiping contacts; the
+  survey now lists every entry point (menu commands, buttons, settings switches, commands,
+  routes, launch and empty-state work) and maps each to a Capability or dismisses it with a
+  reason, and keeps a command an agent could misread. A visible settings switch that changes
+  nothing was called not reachable; the availability guidance now names it as `stubbed`. The
+  run had no subagent tool and the guidance did not say what to do then; it now says to
+  survey one area at a time and report it. The best questions came from code read during the
+  survey, so setup now lets a question be revised after it, with evidence and the user's OK.
+  `rules --id` on a Concept now also returns the Rules on the Capabilities that change or read
+  it, so a promise about a thing is not missed because it was attached to the action. See
+  [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+- **ontology**: a second clean run on the same macOS contacts app, graded by an auditor, fixed
+  the overclaiming but overcorrected. Account linking (a placeholder sign-in that stores a fake
+  account) and sync (which records an empty run because no service is attached) are on screen
+  and can be started, yet the map called them not reachable, because the guidance itself gave
+  "a sign-in that is only a placeholder" as an example of not reachable. That example was
+  wrong. A Capability's `availability` now has a fourth value, `stubbed`, for behavior an actor
+  can start whose outcome is a placeholder or empty, and setup decides it with two questions:
+  can an actor start it, and does it give its real outcome? The run also recorded that deleted
+  contacts stay gone, while the app seeds sample contacts again at every launch with an empty
+  list, because nothing told agents to look for behavior no one asks for. The survey now
+  checks launch, scheduled and empty-state work and records it as a Capability used by a time
+  or system Actor. Smaller fixes from the same run: the marker that `summary` adds was also
+  being written into Capability text, so it showed twice; `avoid` held words that name other
+  things ("password" on a credential) and aliases held format names (CSV, vCard), so setup now
+  self-checks the vocabulary; the subagent decision rests on a pre-survey count of areas; and
+  setup says the dry run's "coverage is unchecked" warning is expected before questions are
+  answered. See [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+- **ontology**: five template properties carried no information across both graded runs, so
+  they are gone. All 18 Rules had `basis: confirmed_in_code` and `severity: must`, so neither
+  ever told an agent anything, and "one line per must-level Rule" meant one line per Rule. A
+  Rule's own `reviewed` date repeated its Area's, and no run ever filled a Capability's
+  `inputs` or `outcomes`. The owner-stated basis also invited the map to hold promises the
+  code breaks; now every Rule in the map is a promise the code keeps today, as of its area's
+  `reviewed` date, and an intent the user states that the code breaks goes in the report as a
+  known bug. `rules --id` returns each Rule's id, statement and `via`. Existing stores keep
+  the old fields and stay valid. See [the skill](../ontology/skills/ontology/SKILL.md).
+
+## 2026-12-02
+
+- **ontology**: an auditor graded a clean setup run on a macOS contacts app and found the map
+  told agents the owner could do things the product never lets them do: a sync with no
+  providers, services nothing calls, a placeholder sign-in, and a conflict choice recorded but
+  never applied. The guidance said the map records what the system should do, so nothing asked
+  whether an actor could reach the behavior. That frame stays, but each Capability now says
+  whether it is `available`, `built_not_reachable`, or `planned`, setup traces it from an entry
+  point before calling it available, and refresh re-checks it. Two recorded answers were also
+  wrong at the edges (undo reverted one field rather than one edit, and a stopped sync never
+  ended "failed"), because setup checked answers less strictly than rules. Setup now confirms
+  each clause of an answer in the code, checks undo, cancellation, partial failure, repeats and
+  empty input, and lists the evidence in its report. Promises found in a repo's product docs no
+  longer count as the owner's stated intent, an outside system's product name goes in its
+  Actor's `aliases`, and the guidance now says correctly that a write returns only the warnings
+  it introduced. See [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+
 ## 2026-11-29
 
 - **ontology**: the first real run on an app produced a map agents could not use well: 79 rules

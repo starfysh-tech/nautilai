@@ -621,6 +621,8 @@ def check_link(schema: dict, g: Graph, src: str, rel: str, dst: str, new: bool,
             errors.append(f"{label}: entity '{eid}' does not exist")
     if errors:
         return errors
+    if src == dst:
+        return [f"{label}: an entity cannot link to itself"]
     rdef = schema["relations"].get(rel)
     if rdef is None:
         if schema.get("strict", True):
@@ -630,8 +632,8 @@ def check_link(schema: dict, g: Graph, src: str, rel: str, dst: str, new: bool,
     errors.extend(_link_endpoint_errors(g, src, rel, dst, rdef, label))
     errors.extend(_link_cardinality_errors(g, src, rel, dst, rdef, label))
     # A path dst ->* src never needs the edge src -> dst itself, so this holds whether
-    # or not the edge is already in g.
-    if cycles and rdef.get("acyclic") and (src == dst or (new and g.reaches(dst, src, rel))):
+    # or not the edge is already in g. A self-link was refused above.
+    if cycles and rdef.get("acyclic") and new and g.reaches(dst, src, rel):
         errors.append(f"{label}: would create a cycle in acyclic relation '{rel}'")
     errors.extend(check_link_props(schema, rel, rdef, props, label))
     errors.extend(check_state(schema, g, label, dst, props))
@@ -1008,10 +1010,23 @@ def _apply_link(schema: dict, g: Graph, op: dict, ts: str) -> tuple[list[dict], 
     errs = check_link(schema, g, src, rel, dst, new=not exists, props=props)
     if errs:
         raise OntologyError("; ".join(errs))
-    if exists and g.edges[key]["props"] == props:
-        return [], {"exists": edge_label(*key)}
     rec = {"op": "link", "from": src, "rel": rel, "to": dst, "props": props, "ts": ts}
-    return [rec], {"updated" if exists else "linked": edge_label(*key)}
+    if not exists:
+        return [rec], {"linked": edge_label(*key)}
+    old = g.edges[key]["props"]
+    if old == props:
+        return [], {"exists": edge_label(*key)}
+    if not old:
+        return [rec], {"updated": edge_label(*key)}
+    return [rec], {"updated": edge_label(*key), "replaced_props": old}
+
+
+def op_warnings(result: dict) -> list[str]:
+    """Warnings one op's result carries: a link whose earlier props it replaced."""
+    if "replaced_props" not in result:
+        return []
+    return [f"{result['updated']}: replaced the link's earlier props {json.dumps(result['replaced_props'])}; "
+            "one link holds one set of props"]
 
 
 def _apply_unlink(g: Graph, op: dict, ts: str) -> tuple[list[dict], dict]:
@@ -1076,7 +1091,7 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
         questions = store.raw_schema().get("competency_questions")
         # A write reports only the warnings it introduces; validate reports them all.
         before = set(graph_warnings(schema, g, questions))
-        records, results, errors = [], [], []
+        records, results, errors, warnings = [], [], [], []
         for i, op in enumerate(ops):
             kind = op["op"]
             ts = now()
@@ -1092,6 +1107,7 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
                 result["questions_updated"] = retarget_questions(questions, op[old_key],
                                                                  op[new_key] if new_key else None)
             results.append(result)
+            warnings += op_warnings(result)
             for r in recs:
                 g.replay(r)
                 records.append(r)
@@ -1099,7 +1115,7 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
             raise OntologyError("batch rejected, nothing written:\n  " + "\n  ".join(errors))
         # Checked on the graph as it stands after the batch, dry run or not, less any
         # warning that already held before it.
-        warnings = [w for w in graph_warnings(schema, g, questions) if w not in before]
+        warnings += [w for w in graph_warnings(schema, g, questions) if w not in before]
         if not dry_run:
             store.append(records)
             if any(res.get("questions_updated") for res in results):
@@ -1328,25 +1344,31 @@ def _orphan_findings(schema: dict, g: Graph) -> list[str]:
     return warnings
 
 
+def _is_covered(g: Graph, eid: str, answered: set[str]) -> bool:
+    """In an answered_by, one hop from an entity that is, or in an area (or an ancestor of
+    one, as `rules --id` walks them) that a rule in an answered_by constrains."""
+    if eid in answered:
+        return True
+    near = {e["to"] for e in g.out_edges(eid)} | {e["from"] for e in g.in_edges(eid)}
+    if near & answered:
+        return True
+    return any(e["from"] in answered for area in _part_of_chain(g, eid) for e in g.in_edges(area, "constrains"))
+
+
 def _uncovered_findings(g: Graph, questions: list[dict]) -> list[str]:
-    """Concept/Capability/Rule entities no competency question reaches within one hop."""
+    """Concept/Capability/Rule entities no competency question reaches within one hop or
+    through a rule on their area."""
     answered = {eid for q in questions for eid in q["answered_by"] if eid in g.entities}
     covered_types = ("Concept", "Capability", "Rule")
     candidates = sorted(eid for eid, e in g.entities.items() if e["type"] in covered_types)
     if not answered:
         if candidates and questions:
             return [f"no competency question has answered_by, so coverage of {len(candidates)} "
-                    "Concept/Capability/Rule entities is unchecked"]
+                    "Concept/Capability/Rule entities is unchecked (expected before questions are answered)"]
         return []
-    warnings = []
-    for eid in candidates:
-        if eid in answered:
-            continue
-        near = {e["to"] for e in g.out_edges(eid)} | {e["from"] for e in g.in_edges(eid)}
-        if not near & answered:
-            warnings.append(f"{eid}: not covered by any competency question "
-                            "(not in an answered_by, nor one hop from an entity that is)")
-    return warnings
+    return [f"{eid}: not covered by any competency question (not in an answered_by, nor one hop "
+            "from an entity that is, nor in an area constrained by a rule that is)"
+            for eid in candidates if not _is_covered(g, eid, answered)]
 
 
 def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[list[str], list[str]]:
@@ -1524,6 +1546,11 @@ def text_lint_findings(schema: dict, g: Graph) -> list[str]:
 
 # ---------------------------------------------------------------- validate
 
+def _acyclic_children(g: Graph, node: str, rel: str):
+    """The targets of node's `rel` edges, sorted, leaving out a self-link (check_link reports it)."""
+    return iter(sorted(e["to"] for e in g.out_edges(node, rel) if e["to"] != node))
+
+
 def acyclic_violations(g: Graph, rel: str) -> list[str]:
     """One pass over a relation: every edge that closes a cycle."""
     errors: list[str] = []
@@ -1533,7 +1560,7 @@ def acyclic_violations(g: Graph, rel: str) -> list[str]:
         if color.get(root):
             continue
         color[root] = 1
-        stack = [(root, iter(sorted(e["to"] for e in g.out_edges(root, rel))))]
+        stack = [(root, _acyclic_children(g, root, rel))]
         while stack:
             node, children = stack[-1]
             nxt = next(children, None)
@@ -1546,7 +1573,7 @@ def acyclic_violations(g: Graph, rel: str) -> list[str]:
                 errors.append(f"{edge_label(node, rel, nxt)}: closes a cycle in acyclic relation '{rel}'")
             elif state is None:
                 color[nxt] = 1
-                stack.append((nxt, iter(sorted(e["to"] for e in g.out_edges(nxt, rel)))))
+                stack.append((nxt, _acyclic_children(g, nxt, rel)))
     return errors
 
 
@@ -1721,6 +1748,11 @@ def _rule_concepts(g: Graph, eid: str) -> list[str]:
     return concepts
 
 
+def _touching_capabilities(g: Graph, eid: str) -> list[str]:
+    """The ids of the entities that change or read `eid` (its capabilities), sorted by id."""
+    return sorted({e["from"] for rel in RULE_CONCEPT_RELS for e in g.in_edges(eid, rel)})
+
+
 def _part_of_chain(g: Graph, eid: str) -> list[str]:
     """The entity's part_of area, that area's, and so on (first parent by id; stops at a cycle)."""
     chain: list[str] = []
@@ -1738,10 +1770,11 @@ def _part_of_chain(g: Graph, eid: str) -> list[str]:
 def rules_for(store: Store, eid: str) -> list[dict]:
     """Every rule that applies to an entity: rules that constrain it directly or one of its
     is_a ancestors, rules on the concepts it changes or reads and on their is_a ancestors,
-    and rules on its part_of area and that area's ancestors. Each rule is listed once, under
-    the nearest path (`via`: "direct", or the ancestor, concept or area id the rule
-    constrains), in this order: direct, the entity's ancestors, its concepts, their
-    ancestors, its areas."""
+    rules on its part_of area and that area's ancestors, and rules on the capabilities that
+    change or read it. Each rule is listed once, under the nearest path (`via`: "direct", or
+    the ancestor, concept, area or capability id the rule constrains), in this order:
+    direct, the entity's ancestors, its concepts, their ancestors, its areas, the
+    capabilities that change or read it (by id)."""
     g = store.load()
     require_entity(g, eid)
     vias: list[tuple[str, str]] = [(eid, "direct")]
@@ -1750,6 +1783,7 @@ def rules_for(store: Store, eid: str) -> list[dict]:
     vias += [(c, c) for c in concepts]
     vias += [(a, a) for a in is_a_ancestors(g, concepts, {eid})]
     vias += [(a, a) for a in _part_of_chain(g, eid)]
+    vias += [(c, c) for c in _touching_capabilities(g, eid)]
     out, listed = [], set()
     for target, via in vias:
         for edge in sorted(g.in_edges(target, "constrains"), key=lambda e: e["from"]):
@@ -1758,9 +1792,7 @@ def rules_for(store: Store, eid: str) -> list[dict]:
                 continue
             listed.add(rid)
             props = g.entities[rid]["props"]
-            out.append({"id": rid, "statement": props.get("statement", label_of(g.entities[rid])),
-                        "severity": props.get("severity"), "basis": props.get("basis"),
-                        "reviewed": props.get("reviewed"), "via": via})
+            out.append({"id": rid, "statement": props.get("statement", label_of(g.entities[rid])), "via": via})
     return out
 
 
@@ -1805,6 +1837,16 @@ def _summary_question_lines(questions: list[dict]) -> list[str]:
     return lines
 
 
+# What summary appends to a capability's line for each `availability`; nothing when available or unset.
+AVAILABILITY_MARKERS = {"stubbed": " [stubbed]", "built_not_reachable": " [built, not reachable]",
+                        "planned": " [planned]"}
+
+
+def availability_marker(e: dict) -> str:
+    value = e["props"].get("availability")
+    return AVAILABILITY_MARKERS.get(value, "") if isinstance(value, str) else ""
+
+
 def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
     """A section listing up to `limit` entities for each summary_types entry that has any."""
     lines: list[str] = []
@@ -1816,7 +1858,8 @@ def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
         lines += ["", f"## {plural}"]
         for e in items[:limit]:
             b = brief(e)
-            lines.append(f"- `{b['id']}` {b['label']}" + (f": {b['summary']}" if b.get("summary") else ""))
+            lines.append(f"- `{b['id']}` {b['label']}" + (f": {b['summary']}" if b.get("summary") else "")
+                         + availability_marker(e))
         if len(items) > limit:
             lines.append(f"- … {len(items) - limit} more (`find --type {t}`)")
     return lines
@@ -1936,6 +1979,33 @@ def _add_template_section(current: dict, section, skip: set[str], added_names: l
             added_props[name] = new
 
 
+def _extend_enum(cur_pdef, tpl_pdef) -> list:
+    """Append, in template order, the values a template enum adds when it is a strict
+    superset of the store's; returns them. Existing values are never removed or reordered."""
+    if not isinstance(cur_pdef, dict) or not isinstance(tpl_pdef, dict):
+        return []
+    cur, tpl = cur_pdef.get("enum"), tpl_pdef.get("enum")
+    if not isinstance(cur, list) or not isinstance(tpl, list) or not all(v in tpl for v in cur):
+        return []
+    new = [v for v in tpl if v not in cur]
+    cur.extend(new)
+    return new
+
+
+def _extend_type_enums(types: dict, tpl_types, skip: set[str], added: dict) -> None:
+    """For each existing property of an existing type, extend its enum to the template's
+    when the template's is a strict superset; listed under added as "Type.prop"."""
+    for t, tdef in (tpl_types or {}).items():
+        cur = types.get(t)
+        if t in skip or not isinstance(cur, dict) or not isinstance(cur.get("properties"), dict):
+            continue
+        tpl_props = tdef.get("properties") if isinstance(tdef, dict) else None
+        for p, pdef in (tpl_props or {}).items():
+            new = _extend_enum(cur["properties"].get(p), pdef)
+            if new:
+                added[f"{t}.{p}"] = new
+
+
 def _add_template_summary_types(raw: dict, tpl: dict, skip: set[str], added: dict) -> None:
     summary = raw.get("summary_types")
     if isinstance(tpl.get("summary_types"), list) and (summary is None or isinstance(summary, list)):
@@ -1950,13 +2020,15 @@ def _add_template_summary_types(raw: dict, tpl: dict, skip: set[str], added: dic
 
 def upgrade_schema(store: Store, apply: bool, exclude: list[str] | None = None) -> dict:
     """Add what the store's template now declares and its schema.json lacks: types,
-    properties of existing types, relations, link properties of existing relations, and
-    summary_types entries. Strictly additive: nothing existing is removed, renamed or
-    changed, and competency questions and every user addition are left alone. Types and
-    relations named in `exclude` (and their properties and summary_types entries) are
-    skipped, for a store that dropped them on purpose."""
+    properties of existing types, relations, link properties of existing relations,
+    summary_types entries, and enum values when the template's enum is a strict superset of
+    an existing property's. Strictly additive: nothing existing is removed, renamed,
+    reordered or otherwise changed, and competency questions and every user addition are
+    left alone. Types and relations named in `exclude` (and their properties, enum values
+    and summary_types entries) are skipped, for a store that dropped them on purpose."""
     skip = set(exclude or [])
-    added: dict = {"types": [], "properties": {}, "relations": [], "relation_properties": {}, "summary_types": []}
+    added: dict = {"types": [], "properties": {}, "relations": [], "relation_properties": {}, "summary_types": [],
+                   "enum_values": {}}
     with store.lock():
         raw = store.raw_schema()
         name = raw.get("template")
@@ -1968,6 +2040,7 @@ def upgrade_schema(store: Store, apply: bool, exclude: list[str] | None = None) 
         relations = raw.setdefault("relations", {})
         _add_template_section(types, tpl.get("types"), skip, added["types"], added["properties"],
                               lambda _name, cur, tdef: _add_type_properties(cur, tdef))
+        _extend_type_enums(types, tpl.get("types"), skip, added["enum_values"])
         _add_template_section(relations, tpl.get("relations"), skip, added["relations"],
                               added["relation_properties"], _add_relation_link_props)
         _add_template_summary_types(raw, tpl, skip, added)
@@ -1988,7 +2061,7 @@ def status(store: Store) -> dict:
     shared = not (ignore.exists() and any(line.strip() == "*" for line in ignore.read_text(encoding="utf-8").splitlines()))
     cq = schema.get("competency_questions", []) or []
     return {"exists": True, "dir": str(store.dir), "repo_root": str(store.repo_root), "shared": shared,
-            "entities": len(g.entities), "relations": len(g.edges), "log_records": store.log_records,
+            "entities": len(g.entities), "relations": len(g.edges), "records": store.log_records,
             "types": sorted(schema["types"]),
             "competency_questions": len(cq) if isinstance(cq, list) else 0}
 

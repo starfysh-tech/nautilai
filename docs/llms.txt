@@ -47,7 +47,7 @@ they resolve through skills.sh, which indexes this public repo automatically.
 - [action-first](https://starfysh-tech.github.io/nautilai/plugins/action-first.html): Persistent output-style skill — reshapes every response around one doable-now action (lead with the step, number/cap multi-step work at 5, restate progress each turn, cut preamble/recap). User-invoked only, stays on until "stop action-first."
 - [worktree-lanes](https://starfysh-tech.github.io/nautilai/plugins/worktree-lanes.html): Runs several branches at once, each in its own git worktree with a per-lane env file, ports, linked deps, and route. A bundled engine (`scripts/lane`: `open`, `pr`, `resume`, `rm`, `ls`, `gc`) driven by a per-repo `.lanerc` recipe; modes host (default, shared DB), `--proxy` (shared DB + per-lane hostnames), `--isolated` (own DB/stack, only if the recipe declares support). `/worktree-lanes --setup` drafts the recipe; writing it is always a user stop, so with no user to answer it writes `.lanerc.draft`, reports `awaiting_setup`, and stops. `rm` refuses a lane with uncommitted changes unless `--force`.
 - [agent-board](https://starfysh-tech.github.io/nautilai/plugins/agent-board.html): Connects Claude Code to an Agent Board, a shared work board served over HTTP MCP (`${AGENT_BOARD_URL:-https://board.starfysh.net}/mcp`, token from `AGENT_BOARD_TOKEN`). Workers lease one card with `next`, report with `progress`, and end with `done`, `block` or `release`; coordinators and the owner `create`, `edit`, `cancel`, `answer` and `view`. The token decides the role and the tools shown. **Not ported to Hermes**: the plugin is an MCP server declaration plus one skill, and Hermes would need its own MCP configuration (see Notes).
-- [ontology](https://starfysh-tech.github.io/nautilai/plugins/ontology.html): Local-first, technology-agnostic map of how an application works (Area, Actor, Capability, Concept, Process, Event, Rule, Decision) in `<repo>/.ontology/`, which coding agents query before reading code. The graph holds stable domain behavior only, never code, and leaves out what the code and config say better (step flows, timing, UI, prices, settings). A stdlib engine (`scripts/ontology.py`) checks every write against `schema.json`; `apply` batches are all or nothing; `rename` and `merge` correct ids and duplicates; `questions` manages the competency questions, each with an `expected` answer; `validate` warns about unanswered competency questions, answered ones with no `expected` answer, entries that serve none, colliding Concept names, and free text that looks like code. Nothing in the graph points at code, so there is no drift detection: `/ontology refresh` reviews areas whose behavior changed since each area's `reviewed` date. `/ontology setup` is the onboarding wizard: it agrees 5–10 competency questions and the core Concept names, seeds a skeleton of about 20–40 entries, then checks the map answers each question. Local-only (git-ignored) by default. v0: the model and wizard are still changing. **Not ported to Hermes** (see Notes).
+- [ontology](https://starfysh-tech.github.io/nautilai/plugins/ontology.html): Local-first, technology-agnostic map of how an application works (Area, Actor, Capability, Concept, Process, Event, Rule, Decision) in `<repo>/.ontology/`, which coding agents query before reading code. The graph holds stable domain behavior only, never code, and leaves out what the code and config say better (step flows, timing, UI, prices, settings). A stdlib engine (`scripts/ontology.py`) checks every write against `schema.json`; `apply` batches are all or nothing; `rename` and `merge` correct ids and duplicates; `questions` manages the competency questions, each with an `expected` answer checked clause by clause in the code; each Capability carries an `availability` (`available`, `stubbed`, `built_not_reachable`, `planned`); `validate` warns about unanswered competency questions, answered ones with no `expected` answer, entries that serve none, colliding Concept names, and free text that looks like code. Nothing in the graph points at code, so there is no drift detection: `/ontology refresh` reviews areas whose behavior changed since each area's `reviewed` date. `/ontology setup` is the onboarding wizard: it agrees 5–10 competency questions and the core Concept names, seeds a skeleton of about 20–40 entries, then checks the map answers each question. Local-only (git-ignored) by default. v0: the model and wizard are still changing. **Not ported to Hermes** (see Notes).
 
 ## Notes for agents — Hermes runtime
 
@@ -219,6 +219,37 @@ mirrored into the skill directory; that mirror does not exist yet.
   Never start the wizard unasked.
 - **The map is not proof, and it has no code links.** It says what the system does, not
   where. Find the code yourself and cite it as `file:line` from the code.
+- **Read a Capability's `availability`.** `available` means an agent traced it from an
+  entry point (an app launch, a screen, a route, a command) and it gives its real
+  outcome; `stubbed` means an actor can start it but the outcome is a placeholder or
+  empty (a placeholder sign-in you can press, a visible switch that changes nothing);
+  `built_not_reachable` means the code
+  exists but nothing leads to it (a service nothing constructs); `planned` means it is
+  not built. The `summary` command appends `[stubbed]`, `[built, not reachable]` or
+  `[planned]`; never write the marker into a Capability's `summary` text. Never tell the
+  user an actor gets a real outcome that is not `available`. Set `available` or `stubbed`
+  only after tracing the path yourself.
+- **Account for every entry point.** The survey lists menus and their commands, screens
+  and their buttons, settings switches, command-line commands, routes, and launch,
+  scheduled and empty-state work. Each maps to a Capability with its `availability`, or
+  the report dismisses it with a reason. Keep a reachable command no question needs if
+  an agent could mistake it for something destructive or for another Capability (a
+  "Reset Fixtures" command is not wiping contacts).
+- **No subagent tool, or three or fewer areas: survey one area at a time yourself**, and
+  say which applied in the report.
+- **Look for behavior no one asks for.** Work at launch, on a schedule or on an empty
+  state (seeding sample data, cleanup, migrations) is a Capability used by an Actor of
+  kind `time` or `system`. It can undo a deletion, so answers about deletion or
+  persistence must account for it.
+- **An `expected` answer must be derivable from the map.** Every clause must be stated
+  in an entry listed in its `answered_by` (a definition, a summary, a Rule statement);
+  if one is not, add it to the right entry or add the entry to `answered_by`.
+- **Questions may change after the survey.** When the code shows a better question,
+  propose it with the evidence and apply it with `questions update` on the user's OK.
+- **Check an `expected` answer like a Rule.** Confirm each clause in the code, including
+  edge behavior (undo, cancellation, failure partway through, repeats, empty input),
+  and list `file:line` per clause in the report, not the map. If the code's edge
+  behavior is a bug, the answer records what the code does and the report lists the gap.
 - **A failed write changes nothing.** The engine exits 1 and names the failing op; a batch
   is rejected whole. Fix the op rather than editing `graph.jsonl` by hand.
 - **Behavior only.** Never put a file path, language, framework, vendor, table, or endpoint
@@ -245,26 +276,38 @@ mirrored into the skill directory; that mirror does not exist yet.
   for identity, how the thing is recognised. A Rule names a mistake that would still
   compile and pass type checks; if no believable change could break it, it is a fact for
   the Concept's definition.
-- **Read a Rule's `basis`.** `confirmed_in_code` means an agent checked it in the code;
-  `stated_by_owner` is intent the code may not show yet, so check the code before saying
-  it holds. `reviewed` is the date it was last checked.
+- **Every Rule in the map is a promise the code keeps today**, as of its area's
+  `reviewed` date; check the code before saying it still holds. Write a Rule only after
+  confirming it in the code. An intent the user states that the code breaks is a known
+  bug for the report, not the map; so is a promise in the repo's product docs that the
+  code does not keep, listed for the user to confirm. Record only states the code can
+  enter. `rules --id` returns `{id, statement, via}` per Rule; on a Concept it also
+  returns Rules on the Capabilities that change or read it, with `via` the Capability.
 - **Check rules before finishing a coding task.** Run `rules --id` on each capability or
-  concept you changed and say, one line per must-level Rule, whether the change keeps
+  concept you changed and say, one line per Rule, whether the change keeps
   it, with `file:line` from the code. If one no longer holds, stop and ask the user.
 - **One word, one Concept.** `aliases` are fine names; `avoid` lists banned synonyms
   (words that mean this Concept but should not be used); `distinct_from` lists
   confusable words as `"word: how it differs"`. Setup agrees these before the survey
-  and hands them to every survey subagent.
+  and hands them to every survey subagent. An outside system is an Actor named by its
+  role; its vendor or product name goes in the Actor's `aliases`, which the collision
+  warning also covers. Check each `avoid` word means this same Concept; one that names
+  something else ("password" on a credential) goes in `distinct_from`. Format names (CSV,
+  vCard) are not aliases.
 - **Query by question shape.** Rules for X: `rules --id X` (direct, via concepts X
-  changes or reads, via X's area and its ancestors, and via X's `is_a` ancestors, each
-  with `via`); `find --text` hits say which property `matched`; who can do X:
+  changes or reads, via X's area and its ancestors, via X's `is_a` ancestors, and for a
+  Concept via the Capabilities that change or read it, each with `via`); `find --text` hits say which property `matched`; who can do X:
   `neighbors --id X --rel uses --direction in`; why: `--rel governs --direction in`.
   `neighbors` and `get` show link props such as `from_state`. Global `--compact` prints
   one-line JSON.
+- **A write returns only the warnings it introduced.** That holds for single commands
+  and for `apply`, dry run or real. Run `validate` for every warning in the graph.
 - **`validate` warnings exit 0.** Open questions, Capabilities with no `part_of`, Rules
-  that constrain nothing, entries that serve no question, and colliding Concept names
-  are gaps to fix or leave out on purpose. An `answered_by` id that does not exist is an
-  error.
+  that constrain nothing, entries that serve no question, and colliding names
+  are gaps to fix or leave out on purpose. An entry in an area that an answering Rule
+  constrains counts as serving. Before any question has `answered_by`, one warning says
+  coverage is unchecked "(expected before questions are answered)"; that one is expected.
+  An `answered_by` id that does not exist is an error.
 - **A code-like-text warning means reword it.** `validate` flags file names, paths,
   `::`, calls such as `foo()`, camelCase identifiers, and URLs in free
   text. Rewrite in domain terms. Only a genuine domain term (a product or vendor name
@@ -277,15 +320,18 @@ mirrored into the skill directory; that mirror does not exist yet.
   `overridden`; read them. A text prop only DUP has is not carried over and makes
   `merge` refuse, as do other differing props and conflicting edges. `--force` drops
   DUP's conflicting edges (such as a second `part_of`) and lists them under
-  `conflicting_edges`. Re-linking with different props updates the link. Both work as
-  batch ops.
-- **Older stores: `upgrade-schema` adds new template fields; nothing is removed.** It
+  `conflicting_edges`. Both work as batch ops.
+- **One link holds one set of props.** Re-linking with different props replaces them and
+  returns the old ones under `replaced_props` with a warning, so a Capability records
+  its overall change on a Concept (`from_state`/`to_state` lists); split it by outcome
+  when the step mapping matters. A link from an entity to itself is refused.
+- **Older stores: `upgrade-schema` adds new template fields, such as `availability`, and new enum values, such as `stubbed` (under `added.enum_values`); nothing is removed.** It
   prints the additions and writes nothing; `--apply` writes them. It proposes every
   template type and relation the store lacks, including ones the user deleted on
   purpose, so show the list first (a schema edit is ask-user) and pass `--exclude a,b`
   for those.
 - **Rule-to-test lists live in the report.** Refresh names a test that would fail if
-  each must-level Rule broke, with `file:line`, or says "no test found"; a mock-only
+  each Rule broke, with `file:line`, or says "no test found"; a mock-only
   test does not count. Never write those into the map.
 - **The overlap report is informational.** Setup lists where the map repeats existing
   glossary or rules docs. Never link the map to those docs or import from them; the map
