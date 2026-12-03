@@ -83,7 +83,8 @@ empty for now. Never edit `competency_questions` in `schema.json` by hand.
 Run `ontology.py validate`. It warns that each question has no answers yet; that is
 expected until step 8.
 
-These questions set the scope of the survey. Record only what helps answer them.
+These questions set the scope of the survey. Record only what helps answer them. The
+survey may show a better question; step 6 says how to revise one.
 
 ## 5. Vocabulary
 
@@ -142,6 +143,24 @@ endpoints, or queues, in any property, name, or summary. Name outside systems by
 `aliases`. The code is where you learn the behavior; it is not what you record. Ask of every candidate: would this still be true if the code were
 rewritten on a different stack? If not, rewrite it or drop it.
 
+**Account for every entry point.** List the product's entry points before you set any
+`availability`. Check each kind:
+
+- menus and their commands
+- screens and their buttons
+- settings switches and options
+- command-line commands
+- routes and endpoints
+- work at launch, on a schedule, or on an empty state
+
+Account for each entry point in the review. It maps to a Capability, with its
+`availability`, or the report dismisses it with a reason. Several entry points can serve
+one Capability. Keep a reachable command even when no question needs it, if an agent
+could mistake it for something destructive or for another Capability. For example, a
+"Reset Fixtures" menu command that an agent could take for wiping the contacts gets its
+own Capability that says what it resets. The list itself is for the review and the
+report; record only the Capabilities, in domain terms.
+
 **Set each Capability's `availability` from a traced path.** The map records what the
 system should do, and each Capability says whether an actor can use it today. Decide
 with two questions:
@@ -154,7 +173,8 @@ with two questions:
    `available`. If the outcome is a placeholder, a fake or empty, set `stubbed`. A
    placeholder sign-in that an actor can press, and that stores a fake account, is
    `stubbed`. So is a sync an actor can start that records an empty run because no
-   service is attached.
+   service is attached. So is a visible settings switch that an actor can turn on and
+   off but that changes nothing: it is reachable, so it is not `built_not_reachable`.
 
 A recorded choice that the code never applies is not `available` either. Never describe
 the real outcome of a Capability that is not `available` as something the actor gets
@@ -205,7 +225,9 @@ If you need a Concept the list lacks, propose it with its `aliases`, `avoid` and
 `distinct_from`, and list it as new for the review.
 
 **Stay inside the skeleton.** Aim for about 20–40 entries in total. Each one should help
-answer a competency question. If a candidate answers none, leave it out.
+answer a competency question. If a candidate answers none, leave it out. The one
+exception is a reachable command kept under the entry-point check above. `validate` may
+warn that it serves no question; keep it, and give the reason in the report.
 
 | Type | What to look for | Where the evidence usually is |
 |---|---|---|
@@ -284,12 +306,21 @@ its first review.
 Decide whether to use subagents before the survey, from a quick count of candidate
 areas: the top-level product features in the README and the code's main modules. This
 count is an estimate; the survey settles the real Areas. When the count is more than
-three, give each candidate area to its own read-only `Explore` subagent in parallel. Hand each one this section, the competency questions, the agreed
-vocabulary from step 5, its share of the entry budget, the schema (run `ontology.py types`), and the batch format from
-`SKILL.md`. Ask each for candidate ops as JSONL, the code evidence for each candidate
-(for the review only), with the path from an entry point for each Capability, and a
-list of anything it was unsure of. Without subagents,
-survey the areas one at a time.
+three and you have a subagent tool, give each candidate area to its own read-only
+`Explore` subagent in parallel. Hand each one this section, the competency questions,
+the agreed vocabulary from step 5, its share of the entry budget, the schema (run
+`ontology.py types`), and the batch format from `SKILL.md`. Ask each for candidate ops as
+JSONL, the code evidence for each candidate (for the review only), the path from an
+entry point for each Capability, the area's entry points with each one's Capability or
+dismissal reason, and a list of anything it was unsure of. When the count is three or
+fewer, or you have no subagent tool, survey the areas one at a time yourself. Say in the
+report which of these applied.
+
+**Revise a question when the code shows a better one.** The survey reads code the skim
+in step 4 did not, and it can show a question that matters more, or an agreed question
+that asks the wrong thing. Propose the change to the user with the code evidence. After
+the user's OK, apply it with `ontology.py questions update --n <N> --text "<question>"`,
+or with `questions add` or `questions remove`. Never edit `schema.json` by hand.
 
 Use the ids the engine would generate (`<prefix>:<slug of name>`, prefixes in
 `ontology.py types`) so links in the batch line up. The engine rejects an explicit id
@@ -322,8 +353,12 @@ digits needs an explicit `"id"`. Relate what you found with the relations
    Check every Capability's `availability` yourself in the same way. Follow the traced
    path from an entry point to the behavior. Where the path breaks, set
    `built_not_reachable`. Where the path holds but the outcome is a placeholder, a fake
-   or empty, set `stubbed`. Reword any summary or Rule that describes a real outcome the
-   actor does not get today, and remove any marker written into a `summary`.
+   or empty, or a switch changes nothing, set `stubbed`. Reword any summary or Rule that
+   describes a real outcome the actor does not get today, and remove any marker written
+   into a `summary`.
+
+   Check the entry-point list. Each entry point maps to a Capability or carries a
+   reason it was dismissed.
 
    Check the vocabulary once more: each `avoid` word means its own Concept, and no
    format or file-type name sits in `aliases`.
@@ -357,7 +392,8 @@ digits needs an explicit `"id"`. Relate what you found with the relations
 5. Show the user a compact table per type: id, label, and where in the code you saw it.
    That evidence column is for this review only and is never written to the graph.
    Show each Capability's `availability`, with the entry point
-   you traced it from or where the path breaks. After the tables, list the merges (with any text
+   you traced it from or where the path breaks. List the dismissed entry points, each
+   with its reason. After the tables, list the merges (with any text
    `overridden` and anything a forced merge drops), then the uncertain candidates, each
    with its reason.
 6. Ask with `AskUserQuestion`:
@@ -379,9 +415,13 @@ Check that the map answers what it was built for.
    and the user's OK, as in step 7.
 3. When the map answers a question, draft that answer as `expected`: one to three
    sentences, in the domain's words, that the map should give every time.
-4. Verify the draft as strictly as a Rule before you record it. Split it into clauses
-   and confirm each clause in the code. Note the `file:line` for each clause for the
-   report; it never goes in the map. Where the question touches edge behavior, check
+4. Verify the draft as strictly as a Rule before you record it. Split it into clauses.
+   First check that the map states each clause. Every clause must be stated in an entry
+   listed in `answered_by`: a Concept's definition, a Capability's summary, or a Rule's
+   statement. When a clause is in no such entry, add it to the right entry, or add the
+   entry that states it to `answered_by`. A clause no listed entry states is not the
+   map's answer, and refresh cannot find it there. Then confirm each clause in the
+   code. Note the `file:line` for each clause for the report; it never goes in the map. Where the question touches edge behavior, check
    it explicitly:
    - undo or revert: what exactly is restored, and whether the result can be invalid
    - cancellation or stop: which state the thing ends in
@@ -445,6 +485,13 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
   `planned`, with where the path from an entry point breaks or what placeholder outcome
   it gives
 - each Capability an Actor of kind `time` or `system` uses, with when it runs
+- each entry point dismissed in the survey, with its reason, and each Capability kept
+  only because an agent could mistake it for something destructive or for another
+  Capability
+- whether subagents surveyed the areas, or you surveyed them one at a time because there
+  were three or fewer or no subagent tool was available
+- each question revised after the survey, with the old text, the new text and the code
+  evidence
 - the promises in the repo's product docs that the code does not keep, as candidates
   for the user to confirm, and the states the code declares but never enters
 - the `validate` warnings left after step 8, and what you did about each

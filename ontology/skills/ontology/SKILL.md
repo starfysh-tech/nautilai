@@ -41,7 +41,8 @@ questions:
 
 Trace the path from the entry point before you set `available` or `stubbed`. A
 placeholder sign-in that an actor can press, and that stores a fake account, is
-`stubbed`. A service that nothing in the product constructs is `built_not_reachable`.
+`stubbed`. So is a visible switch or option that an actor can change but that changes
+nothing. A service that nothing in the product constructs is `built_not_reachable`.
 Never describe the real outcome of a Capability that is not `available` as something the
 actor gets today, in a summary, a Rule or an expected answer. Describe a stubbed outcome
 as what it is, for example "stores a placeholder account".
@@ -205,7 +206,7 @@ The log is append-only, so every applied write is recoverable from `graph.jsonl`
 |---|---|
 | What does the map answer, and what is still open? | `summary` (each question is marked `[answered]`, `[open]` or `[out of scope]`, with its expected answer) |
 | Can an actor use X today? | `get --id X` and read its `availability`; `summary` marks a Capability that is not `available` as `[stubbed]`, `[built, not reachable]` or `[planned]` |
-| What rules apply to X? | `rules --id X`: rules on X, on the concepts X changes or reads, on X's area and its ancestor areas, and on X's `is_a` ancestors, each with `via` saying why it applies |
+| What rules apply to X? | `rules --id X`: rules on X, on the concepts X changes or reads, on X's area and its ancestor areas, on X's `is_a` ancestors, and, for a Concept, on the Capabilities that change or read it, each with `via` saying why it applies |
 | Who can do X? | `neighbors --id X --rel uses --direction in` |
 | What changes concept C, and how? | `neighbors --id C --rel changes --direction in`; each link shows its `from_state` and `to_state` |
 | Why is X like this? | `neighbors --id X --rel governs --direction in` |
@@ -227,7 +228,7 @@ found in the code. Read the code; do not grow the map to cover it.
 | `find [--type T] [--where JSON] [--text S]` | Search entities. Each `--text` hit carries `matched`, the property that matched |
 | `get --id ID` | One entity with incoming and outgoing relations |
 | `neighbors --id ID [--rel R] [--direction in\|out\|both] [--depth N]` | Walk the graph, showing each link's props (`--dir` still works) |
-| `rules --id ID` | The Rules that apply to an entity, each with its `id`, `statement` and `via`: on it directly, on a concept it changes or reads, on its area or an ancestor area, or on an `is_a` ancestor |
+| `rules --id ID` | The Rules that apply to an entity, each with its `id`, `statement` and `via`: on it directly, on a concept it changes or reads, on its area or an ancestor area, on an `is_a` ancestor, or, for a Concept, on a Capability that changes or reads it (`via` is that Capability's id) |
 | `questions list` | The competency questions, numbered, with `answered_by`, `expected` and `status` |
 | `questions add --text T [--answered-by a,b] [--expected E] [--status answered\|out_of_scope]` | Add a question |
 | `questions update --n N [--text T] [--answered-by a,b] [--expected E] [--status answered\|out_of_scope\|open]` | Change question N |
@@ -265,8 +266,9 @@ never by editing `schema.json` by hand. A stored question looks like this:
 
 `status` is `answered` or `out_of_scope`; a question with neither is open, and
 `questions update --status open` reopens one. `expected` is the answer the map should
-give, in one to three sentences. Check every clause of an `expected` answer in the code
-as strictly as a Rule, including edge behavior such as undo, cancellation and failure
+give, in one to three sentences. Every clause of an `expected` answer must be stated in
+an entry listed in its `answered_by`; an answer the map cannot give is not the map's
+answer. Check every clause of an `expected` answer in the code as strictly as a Rule, including edge behavior such as undo, cancellation and failure
 partway through. When it mentions a Capability that is not `available`, it says so, and
 it names a stubbed outcome for what it is. An answer about deletion or persistence
 accounts for behavior no actor starts, such as sample data seeded again at launch.

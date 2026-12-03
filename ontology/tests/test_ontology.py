@@ -1637,6 +1637,23 @@ class RulesIsATests(SeededFixture, unittest.TestCase):
                          [("rule:orders-owned", "term:order"), ("rule:requests-answered", "term:request"),
                           ("rule:records-kept", "term:record")])
 
+    def test_concept_sees_rules_on_capabilities_that_change_or_read_it(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Capability", "props": {"name": "Audit order", "summary": "Staff check an order"}},
+            {"op": "link", "from": "cap:audit-order", "rel": "reads", "to": "term:order"},
+            {"op": "add", "type": "Rule", "props": {"name": "Audits logged", "statement": "Log every audit"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Carts priced", "statement": "Price the cart first"}},
+            {"op": "link", "from": "rule:audits-logged", "rel": "constrains", "to": "cap:audit-order"},
+            {"op": "link", "from": "rule:carts-priced", "rel": "constrains", "to": "cap:place-order"},
+            {"op": "link", "from": "rule:carts-priced", "rel": "constrains", "to": "cap:audit-order"},
+            {"op": "link", "from": "rule:orders-owned", "rel": "constrains", "to": "cap:place-order"}))
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:order")],
+                         [("rule:orders-owned", "direct"), ("rule:records-kept", "direct"),
+                          ("rule:requests-answered", "term:request"),
+                          ("rule:audits-logged", "cap:audit-order"), ("rule:carts-priced", "cap:audit-order")])
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:gift-order")][-1],
+                         ("rule:requests-answered", "term:request"))
+
 
 class OldStateSchemaTests(SeededFixture, unittest.TestCase):
     def test_list_state_accepted_when_schema_declares_string(self):

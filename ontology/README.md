@@ -21,7 +21,7 @@ Expect the schema and the wizard's steps to change.
 
 | Command | What it does |
 |---|---|
-| `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions and the core Concept names, survey the repo for a skeleton map and set each capability's availability from a traced path, approve the seed, check that the map answers each question and record the expected answer after confirming each clause in the code, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
+| `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions and the core Concept names, survey the repo for a skeleton map, account for every entry point, and set each capability's availability from a traced path, revise a question when the code shows a better one, approve the seed, check that the map answers each question and record the expected answer after confirming each clause in the code, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
 | `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, report a test for each Rule (or "no test found"), and mark each area reviewed |
 | `/ontology <question>` | Answer from the map, e.g. "how does checkout work", "who can refund an order", "what depends on billing" |
 
@@ -47,12 +47,22 @@ X", "where is X handled", "how does X work".
   a screen, a route, or a command? If not, it is `built_not_reachable` (the code exists)
   or `planned` (not built). If so, does it produce its real outcome? Then it is
   `available`; if the outcome is a placeholder, a fake, or empty, it is `stubbed`. A
-  placeholder sign-in you can press is `stubbed`; a service nothing constructs is
-  `built_not_reachable`. The `summary` command marks each Capability that is not
+  placeholder sign-in you can press is `stubbed`, and so is a visible settings switch
+  that changes nothing; a service nothing constructs is `built_not_reachable`. The `summary` command marks each Capability that is not
   `available` with `[stubbed]`, `[built, not reachable]`, or `[planned]`; the marker is
   never written into a Capability's own `summary` text. The map never describes a real
   outcome an actor does not get today, and an expected answer names a stubbed outcome for
   what it is. Refresh re-checks availability in each area it reviews.
+- **Every entry point is accounted for.** The survey lists the product's entry points:
+  menus and their commands, screens and their buttons, settings switches, command-line
+  commands, routes, and launch, scheduled and empty-state work. Each one maps to a
+  Capability with its availability, or the report dismisses it with a reason. A
+  reachable command stays in the map even when no question needs it, if an agent could
+  mistake it for something destructive or for another capability, such as a "Reset
+  Fixtures" command that resets sample data and could pass for wiping contacts. With
+  more than three candidate areas and a subagent tool, read-only subagents survey the
+  areas in parallel; otherwise the wizard surveys them one at a time and says so in the
+  report.
 - **Behavior no one asks for.** The survey looks at what happens at launch, on a
   schedule, and on an empty state, such as seeding sample data, cleanup, migrations, or
   a background refresh. Each one is a Capability that an Actor of kind `time` or
@@ -66,9 +76,13 @@ X", "where is X handled", "how does X work".
   `competency_questions`, each with the `answered_by` ids that answer it, an `expected`
   answer of one to three sentences, and a `status` (`answered` or `out_of_scope`).
   Agents change them with `ontology.py questions list | add | update | remove`, not by
-  editing `schema.json`. After the seed is applied, the wizard fills `answered_by`,
+  editing `schema.json`. The survey reads code the first skim did not, so the wizard
+  may revise a question when the code shows a better one: it proposes the change with
+  the evidence and applies it on your OK. After the seed is applied, the wizard fills `answered_by`,
   tries to answer each question from the map alone, and writes down the answer it
-  expects. It checks that answer as strictly as a Rule: it confirms each clause in the
+  expects. Every clause of that answer must be stated in an entry listed in
+  `answered_by`; when one is not, the wizard adds it to the right entry or adds the
+  entry to `answered_by`, so refresh can find the whole answer in the map. It checks that answer as strictly as a Rule: it confirms each clause in the
   code, checks edge behavior the question touches (undo, cancellation, failure partway
   through, repeats, empty input), and lists `file:line` per clause in its report, never
   in the map. Where the code's edge behavior is a bug, the answer records what the code
@@ -108,8 +122,9 @@ X", "where is X handled", "how does X work".
   Every Rule in the map is a promise the code keeps today, as of its area's `reviewed`
   date. An intent you state that the code breaks is a known bug: the report lists it,
   and the map leaves it out. `rules --id X` lists the Rules on X, on the concepts X
-  changes or reads, on X's area and its ancestors, and on X's `is_a` ancestors, each
-  with its id, statement and the path it came through. A promise in the repo's product
+  changes or reads, on X's area and its ancestors, on X's `is_a` ancestors, and, when X
+  is a Concept, on the Capabilities that change or read it, each with its id, statement
+  and the path it came through (`via`). A promise in the repo's product
   docs that the code does not keep goes in the report as a candidate for you to
   confirm, and the map leaves it out.
 - **Rules point at tests.** Refresh, and setup's offer to deepen an area, report a test

@@ -222,16 +222,30 @@ mirrored into the skill directory; that mirror does not exist yet.
 - **Read a Capability's `availability`.** `available` means an agent traced it from an
   entry point (an app launch, a screen, a route, a command) and it gives its real
   outcome; `stubbed` means an actor can start it but the outcome is a placeholder or
-  empty (a placeholder sign-in you can press); `built_not_reachable` means the code
+  empty (a placeholder sign-in you can press, a visible switch that changes nothing);
+  `built_not_reachable` means the code
   exists but nothing leads to it (a service nothing constructs); `planned` means it is
   not built. The `summary` command appends `[stubbed]`, `[built, not reachable]` or
   `[planned]`; never write the marker into a Capability's `summary` text. Never tell the
   user an actor gets a real outcome that is not `available`. Set `available` or `stubbed`
   only after tracing the path yourself.
+- **Account for every entry point.** The survey lists menus and their commands, screens
+  and their buttons, settings switches, command-line commands, routes, and launch,
+  scheduled and empty-state work. Each maps to a Capability with its `availability`, or
+  the report dismisses it with a reason. Keep a reachable command no question needs if
+  an agent could mistake it for something destructive or for another Capability (a
+  "Reset Fixtures" command is not wiping contacts).
+- **No subagent tool, or three or fewer areas: survey one area at a time yourself**, and
+  say which applied in the report.
 - **Look for behavior no one asks for.** Work at launch, on a schedule or on an empty
   state (seeding sample data, cleanup, migrations) is a Capability used by an Actor of
   kind `time` or `system`. It can undo a deletion, so answers about deletion or
   persistence must account for it.
+- **An `expected` answer must be derivable from the map.** Every clause must be stated
+  in an entry listed in its `answered_by` (a definition, a summary, a Rule statement);
+  if one is not, add it to the right entry or add the entry to `answered_by`.
+- **Questions may change after the survey.** When the code shows a better question,
+  propose it with the evidence and apply it with `questions update` on the user's OK.
 - **Check an `expected` answer like a Rule.** Confirm each clause in the code, including
   edge behavior (undo, cancellation, failure partway through, repeats, empty input),
   and list `file:line` per clause in the report, not the map. If the code's edge
@@ -267,7 +281,8 @@ mirrored into the skill directory; that mirror does not exist yet.
   confirming it in the code. An intent the user states that the code breaks is a known
   bug for the report, not the map; so is a promise in the repo's product docs that the
   code does not keep, listed for the user to confirm. Record only states the code can
-  enter. `rules --id` returns `{id, statement, via}` per Rule.
+  enter. `rules --id` returns `{id, statement, via}` per Rule; on a Concept it also
+  returns Rules on the Capabilities that change or read it, with `via` the Capability.
 - **Check rules before finishing a coding task.** Run `rules --id` on each capability or
   concept you changed and say, one line per Rule, whether the change keeps
   it, with `file:line` from the code. If one no longer holds, stop and ask the user.
@@ -280,8 +295,8 @@ mirrored into the skill directory; that mirror does not exist yet.
   something else ("password" on a credential) goes in `distinct_from`. Format names (CSV,
   vCard) are not aliases.
 - **Query by question shape.** Rules for X: `rules --id X` (direct, via concepts X
-  changes or reads, via X's area and its ancestors, and via X's `is_a` ancestors, each
-  with `via`); `find --text` hits say which property `matched`; who can do X:
+  changes or reads, via X's area and its ancestors, via X's `is_a` ancestors, and for a
+  Concept via the Capabilities that change or read it, each with `via`); `find --text` hits say which property `matched`; who can do X:
   `neighbors --id X --rel uses --direction in`; why: `--rel governs --direction in`.
   `neighbors` and `get` show link props such as `from_state`. Global `--compact` prints
   one-line JSON.

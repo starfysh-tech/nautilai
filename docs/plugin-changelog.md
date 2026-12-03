@@ -16,6 +16,22 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ## 2026-12-03
 
+- **ontology**: a third clean run on the same macOS contacts app scored 8 of 10 expected
+  answers correct and 2 partial, with none wrong, and every remaining miss traced to a gap in
+  the guidance. Two expected answers stated facts no entry in their `answered_by` held, so
+  refresh could never find those answers in the map; every clause of an expected answer must
+  now be stated in an entry it lists. A reachable "Reset Fixtures" menu command was left out
+  because no question needed it, though an agent could mistake it for wiping contacts; the
+  survey now lists every entry point (menu commands, buttons, settings switches, commands,
+  routes, launch and empty-state work) and maps each to a Capability or dismisses it with a
+  reason, and keeps a command an agent could misread. A visible settings switch that changes
+  nothing was called not reachable; the availability guidance now names it as `stubbed`. The
+  run had no subagent tool and the guidance did not say what to do then; it now says to
+  survey one area at a time and report it. The best questions came from code read during the
+  survey, so setup now lets a question be revised after it, with evidence and the user's OK.
+  `rules --id` on a Concept now also returns the Rules on the Capabilities that change or read
+  it, so a promise about a thing is not missed because it was attached to the action. See
+  [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
 - **ontology**: a second clean run on the same macOS contacts app, graded by an auditor, fixed
   the overclaiming but overcorrected. Account linking (a placeholder sign-in that stores a fake
   account) and sync (which records an empty run because no service is attached) are on screen

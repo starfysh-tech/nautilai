@@ -59,7 +59,15 @@ serves it and compare what the code does with what the map says. Re-check the
 `availability` of each Capability in the area with the two questions in `SKILL.md`: can
 an actor start it from an entry point, and does it then produce its real outcome? Look
 for behavior no one asks for, such as work at launch, on a schedule or on an empty
-state, as setup step 6 describes.
+state, as setup step 6 describes. A visible switch or option that an actor can change
+but that changes nothing is `stubbed`.
+
+List the area's entry points, as setup step 6's entry-point check does: menus and their
+commands, screens and their buttons, settings switches and options, command-line
+commands, routes and endpoints, and work at launch, on a schedule or on an empty state.
+Account for each one. It maps to a Capability, with its `availability`, or the report
+dismisses it with a reason. Keep a reachable command even when no question needs it, if
+an agent could mistake it for something destructive or for another Capability.
 
 | Finding | Do |
 |---|---|
@@ -70,6 +78,7 @@ state, as setup step 6 describes.
 | Behavior at launch, on a schedule or on an empty state with no entity | Collect an `add` of a Capability that an Actor of kind `time` or `system` uses, with its `availability` and links |
 | Concept state the code no longer enters, or never entered | Collect an `update` that drops it from `states`, and list it in the report |
 | Behavior in code with no entity | Collect an `add` and its links, in domain terms |
+| Entry point that maps to no Capability | Collect an `add` of the Capability it serves, or dismiss it with a reason for the report |
 | Entity whose behavior is gone | Ask the user before removing it |
 | `Decision` or `Rule` the code contradicts | Show the text and the contradicting code; ask whether the code or the record is wrong. If the record is wrong, collect an `update` or a removal. If the code is wrong, keep the Rule (it is still the promise) and list the regression in the report as a bug to fix |
 | Entity with a wrong or unclear id | Collect a `rename`; it repoints every relation |
@@ -116,6 +125,12 @@ alone, without the code, and compare your answer with its `expected` answer.
 - An answered question with no `expected` answer → write one from the map and record it
   with `questions update`.
 
+Check that every clause of each `expected` answer is stated in an entry listed in its
+`answered_by`: a Concept's definition, a Capability's summary, or a Rule's statement. When
+a clause is in no such entry, collect an `update` that adds it to the right entry, or
+add the entry that states it to `answered_by`. An answer the map does not state is not
+the map's answer.
+
 Verify every new or changed `expected` answer as setup step 8 does: confirm each clause
 in the code, check the edge behavior the question touches (undo or revert, cancellation
 or stop, failure partway through, repeats and duplicates, empty input), and list the
@@ -127,8 +142,10 @@ Where the entries that answer a question moved, propose the new ids with
 `questions update --n <N> --answered-by <id,id>`. For an `[open]` question, fill the gap
 if the code supports it, or ask the user whether to mark it out of scope
 (`questions update --n <N> --status out_of_scope`) when its answer is better found in the
-code. Make every question change after the user's OK, and never edit `schema.json` by
-hand. Run `validate` again.
+code. When the code you reviewed shows a better question, propose the change with the
+evidence, as setup step 6 does, and apply it after the user's OK. Make every other
+question change after the user's OK too, and never edit
+`schema.json` by hand. Run `validate` again.
 
 ## 6. Compact
 
@@ -141,7 +158,9 @@ the original timestamps and the 5 newest backups.
 Report what was added, updated, renamed, merged, and removed, which Capabilities changed
 `availability`, which questions' answers no longer matched their `expected` answer and
 whether the map or the behavior had changed, the `file:line` per clause of each new or
-changed `expected` answer and any edge-behavior gap, the product-doc promises and
+changed `expected` answer and any edge-behavior gap, the clauses added to entries or
+`answered_by` so the map states each answer, the entry points dismissed with their
+reasons, the questions revised with their evidence, the product-doc promises and
 never-entered states left for the user to confirm, the test for each Rule in the reviewed areas (with `file:line`, or
 "no test found"), which areas were marked reviewed, which areas were left unreviewed, and the
 questions and warnings still open.

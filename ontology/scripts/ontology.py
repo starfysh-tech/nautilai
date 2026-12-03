@@ -1748,6 +1748,11 @@ def _rule_concepts(g: Graph, eid: str) -> list[str]:
     return concepts
 
 
+def _touching_capabilities(g: Graph, eid: str) -> list[str]:
+    """The ids of the entities that change or read `eid` (its capabilities), sorted by id."""
+    return sorted({e["from"] for rel in RULE_CONCEPT_RELS for e in g.in_edges(eid, rel)})
+
+
 def _part_of_chain(g: Graph, eid: str) -> list[str]:
     """The entity's part_of area, that area's, and so on (first parent by id; stops at a cycle)."""
     chain: list[str] = []
@@ -1765,10 +1770,11 @@ def _part_of_chain(g: Graph, eid: str) -> list[str]:
 def rules_for(store: Store, eid: str) -> list[dict]:
     """Every rule that applies to an entity: rules that constrain it directly or one of its
     is_a ancestors, rules on the concepts it changes or reads and on their is_a ancestors,
-    and rules on its part_of area and that area's ancestors. Each rule is listed once, under
-    the nearest path (`via`: "direct", or the ancestor, concept or area id the rule
-    constrains), in this order: direct, the entity's ancestors, its concepts, their
-    ancestors, its areas."""
+    rules on its part_of area and that area's ancestors, and rules on the capabilities that
+    change or read it. Each rule is listed once, under the nearest path (`via`: "direct", or
+    the ancestor, concept, area or capability id the rule constrains), in this order:
+    direct, the entity's ancestors, its concepts, their ancestors, its areas, the
+    capabilities that change or read it (by id)."""
     g = store.load()
     require_entity(g, eid)
     vias: list[tuple[str, str]] = [(eid, "direct")]
@@ -1777,6 +1783,7 @@ def rules_for(store: Store, eid: str) -> list[dict]:
     vias += [(c, c) for c in concepts]
     vias += [(a, a) for a in is_a_ancestors(g, concepts, {eid})]
     vias += [(a, a) for a in _part_of_chain(g, eid)]
+    vias += [(c, c) for c in _touching_capabilities(g, eid)]
     out, listed = [], set()
     for target, via in vias:
         for edge in sorted(g.in_edges(target, "constrains"), key=lambda e: e["from"]):
