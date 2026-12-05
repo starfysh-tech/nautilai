@@ -123,7 +123,7 @@ X", "where is X handled", "how does X work".
   date. An intent you state that the code breaks is a known bug: the report lists it,
   and the map leaves it out. `rules --id X` lists the Rules on X, on the concepts X
   changes or reads, on X's area and its ancestors, on X's `is_a` ancestors, and, when X
-  is a Concept, on the Capabilities that change or read it, each with its id, statement
+  is a Concept, on the Capabilities that change or read it and on those Capabilities' areas, each with its id, statement
   and the path it came through (`via`). A promise in the repo's product
   docs that the code does not keep goes in the report as a candidate for you to
   confirm, and the map leaves it out.

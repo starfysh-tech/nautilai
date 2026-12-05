@@ -1555,7 +1555,8 @@ class ReviewFixTests(SeededFixture, unittest.TestCase):
         repo = Repo()
         try:
             repo.ok("init", "--shared")
-            self.assertIn("*.tmp", (repo.root / ".ontology/.gitignore").read_text().splitlines())
+            self.assertEqual((repo.root / ".ontology/.gitignore").read_text().splitlines(),
+                             [".lock", "*.bak", "*.tmp", "seed.jsonl"])
         finally:
             repo.cleanup()
         self.repo.ok("add", "--type", "Concept", "--props", '{"name":"Purchase","definition":"d"}')
@@ -1653,6 +1654,36 @@ class RulesIsATests(SeededFixture, unittest.TestCase):
                           ("rule:audits-logged", "cap:audit-order"), ("rule:carts-priced", "cap:audit-order")])
         self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:gift-order")][-1],
                          ("rule:requests-answered", "term:request"))
+
+
+    def test_concept_sees_rules_on_areas_of_capabilities_that_change_or_read_it(self):
+        # A rule on an area reaches a concept through a capability in that area (or a sub-area)
+        # that reads or changes the concept: "maintenance never touches contacts".
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Area", "props": {"name": "Operations", "responsibility": "Keep it running"}},
+            {"op": "add", "type": "Area", "props": {"name": "Maintenance", "responsibility": "Tidy up"}},
+            {"op": "add", "type": "Concept", "props": {"name": "Contact", "definition": "A person to reach"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Clean up caches", "summary": "Drop stale"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Archive old", "summary": "Move old away"}},
+            {"op": "link", "from": "area:maintenance", "rel": "part_of", "to": "area:operations"},
+            {"op": "link", "from": "cap:clean-up-caches", "rel": "part_of", "to": "area:maintenance"},
+            {"op": "link", "from": "cap:clean-up-caches", "rel": "reads", "to": "term:contact"},
+            {"op": "link", "from": "cap:archive-old", "rel": "part_of", "to": "area:maintenance"},
+            {"op": "link", "from": "cap:archive-old", "rel": "changes", "to": "term:contact"},
+            {"op": "add", "type": "Rule", "props": {"name": "Hands off contacts",
+                                                    "statement": "Maintenance never touches contacts"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Ops logged", "statement": "Log all operations"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Archive dry run", "statement": "Dry-run first"}},
+            {"op": "link", "from": "rule:hands-off-contacts", "rel": "constrains", "to": "area:maintenance"},
+            {"op": "link", "from": "rule:ops-logged", "rel": "constrains", "to": "area:operations"},
+            {"op": "link", "from": "rule:ops-logged", "rel": "constrains", "to": "area:maintenance"},
+            {"op": "link", "from": "rule:archive-dry-run", "rel": "constrains", "to": "cap:archive-old"}))
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:contact")],
+                         [("rule:archive-dry-run", "cap:archive-old"),
+                          ("rule:hands-off-contacts", "area:maintenance"), ("rule:ops-logged", "area:maintenance")])
+        self.repo.ok("unlink", "--from", "rule:ops-logged", "--rel", "constrains", "--to", "area:maintenance")
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:contact")][-1],
+                         ("rule:ops-logged", "area:operations"))
 
 
 class OldStateSchemaTests(SeededFixture, unittest.TestCase):

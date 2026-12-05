@@ -206,7 +206,7 @@ The log is append-only, so every applied write is recoverable from `graph.jsonl`
 |---|---|
 | What does the map answer, and what is still open? | `summary` (each question is marked `[answered]`, `[open]` or `[out of scope]`, with its expected answer) |
 | Can an actor use X today? | `get --id X` and read its `availability`; `summary` marks a Capability that is not `available` as `[stubbed]`, `[built, not reachable]` or `[planned]` |
-| What rules apply to X? | `rules --id X`: rules on X, on the concepts X changes or reads, on X's area and its ancestor areas, on X's `is_a` ancestors, and, for a Concept, on the Capabilities that change or read it, each with `via` saying why it applies |
+| What rules apply to X? | `rules --id X`: rules on X, on the concepts X changes or reads, on X's area and its ancestor areas, on X's `is_a` ancestors, and, for a Concept, on the Capabilities that change or read it and on those Capabilities' areas, each with `via` saying why it applies |
 | Who can do X? | `neighbors --id X --rel uses --direction in` |
 | What changes concept C, and how? | `neighbors --id C --rel changes --direction in`; each link shows its `from_state` and `to_state` |
 | Why is X like this? | `neighbors --id X --rel governs --direction in` |

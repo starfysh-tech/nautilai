@@ -1770,11 +1770,13 @@ def _part_of_chain(g: Graph, eid: str) -> list[str]:
 def rules_for(store: Store, eid: str) -> list[dict]:
     """Every rule that applies to an entity: rules that constrain it directly or one of its
     is_a ancestors, rules on the concepts it changes or reads and on their is_a ancestors,
-    rules on its part_of area and that area's ancestors, and rules on the capabilities that
-    change or read it. Each rule is listed once, under the nearest path (`via`: "direct", or
-    the ancestor, concept, area or capability id the rule constrains), in this order:
-    direct, the entity's ancestors, its concepts, their ancestors, its areas, the
-    capabilities that change or read it (by id)."""
+    rules on its part_of area and that area's ancestors, rules on the capabilities that
+    change or read it, and rules on those capabilities' part_of areas and their ancestors.
+    Each rule is listed once, under the nearest path (`via`: "direct", or the ancestor,
+    concept, area or capability id the rule constrains), in this order: direct, the
+    entity's ancestors, its concepts, their ancestors, its areas, the capabilities that
+    change or read it (by id), then each of those capabilities' areas (capabilities by id,
+    each one's areas nearest first)."""
     g = store.load()
     require_entity(g, eid)
     vias: list[tuple[str, str]] = [(eid, "direct")]
@@ -1783,7 +1785,9 @@ def rules_for(store: Store, eid: str) -> list[dict]:
     vias += [(c, c) for c in concepts]
     vias += [(a, a) for a in is_a_ancestors(g, concepts, {eid})]
     vias += [(a, a) for a in _part_of_chain(g, eid)]
-    vias += [(c, c) for c in _touching_capabilities(g, eid)]
+    capabilities = _touching_capabilities(g, eid)
+    vias += [(c, c) for c in capabilities]
+    vias += [(a, a) for c in capabilities for a in _part_of_chain(g, c)]
     out, listed = [], set()
     for target, via in vias:
         for edge in sorted(g.in_edges(target, "constrains"), key=lambda e: e["from"]):
@@ -1910,7 +1914,7 @@ def init(store: Store, template: str, shared: bool, force: bool) -> dict:
     shutil.copy2(src, store.schema_path)
     ignore = store.dir / ".gitignore"
     if shared:
-        ignore.write_text(".lock\n*.bak\n*.tmp\n", encoding="utf-8")
+        ignore.write_text(".lock\n*.bak\n*.tmp\nseed.jsonl\n", encoding="utf-8")
     else:
         ignore.write_text("# Local-only ontology: nothing in this directory is committed.\n*\n", encoding="utf-8")
     store.graph_path.touch()

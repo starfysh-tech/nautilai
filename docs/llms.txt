@@ -282,7 +282,7 @@ mirrored into the skill directory; that mirror does not exist yet.
   bug for the report, not the map; so is a promise in the repo's product docs that the
   code does not keep, listed for the user to confirm. Record only states the code can
   enter. `rules --id` returns `{id, statement, via}` per Rule; on a Concept it also
-  returns Rules on the Capabilities that change or read it, with `via` the Capability.
+  returns Rules on the Capabilities that change or read it, with `via` the Capability, and on those Capabilities' areas, with `via` the area.
 - **Check rules before finishing a coding task.** Run `rules --id` on each capability or
   concept you changed and say, one line per Rule, whether the change keeps
   it, with `file:line` from the code. If one no longer holds, stop and ask the user.
@@ -296,7 +296,7 @@ mirrored into the skill directory; that mirror does not exist yet.
   vCard) are not aliases.
 - **Query by question shape.** Rules for X: `rules --id X` (direct, via concepts X
   changes or reads, via X's area and its ancestors, via X's `is_a` ancestors, and for a
-  Concept via the Capabilities that change or read it, each with `via`); `find --text` hits say which property `matched`; who can do X:
+  Concept via the Capabilities that change or read it and their areas, each with `via`); `find --text` hits say which property `matched`; who can do X:
   `neighbors --id X --rel uses --direction in`; why: `--rel governs --direction in`.
   `neighbors` and `get` show link props such as `from_state`. Global `--compact` prints
   one-line JSON.

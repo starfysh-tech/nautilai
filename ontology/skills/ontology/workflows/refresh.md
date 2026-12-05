@@ -126,7 +126,8 @@ alone, without the code, and compare your answer with its `expected` answer.
   with `questions update`.
 
 Check that every clause of each `expected` answer is stated in an entry listed in its
-`answered_by`: a Concept's definition, a Capability's summary, or a Rule's statement. When
+`answered_by`, in any of its properties: a definition, a summary, a Rule's statement, a
+Capability's `availability`, a Concept's `states`. When
 a clause is in no such entry, collect an `update` that adds it to the right entry, or
 add the entry that states it to `answered_by`. An answer the map does not state is not
 the map's answer.

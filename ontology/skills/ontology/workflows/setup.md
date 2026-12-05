@@ -417,8 +417,8 @@ Check that the map answers what it was built for.
    sentences, in the domain's words, that the map should give every time.
 4. Verify the draft as strictly as a Rule before you record it. Split it into clauses.
    First check that the map states each clause. Every clause must be stated in an entry
-   listed in `answered_by`: a Concept's definition, a Capability's summary, or a Rule's
-   statement. When a clause is in no such entry, add it to the right entry, or add the
+   listed in `answered_by`, in any of its properties: a definition, a summary, a Rule's
+   statement, a Capability's `availability`, a Concept's `states`. When a clause is in no such entry, add it to the right entry, or add the
    entry that states it to `answered_by`. A clause no listed entry states is not the
    map's answer, and refresh cannot find it there. Then confirm each clause in the
    code. Note the `file:line` for each clause for the report; it never goes in the map. Where the question touches edge behavior, check
