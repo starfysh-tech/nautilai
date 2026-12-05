@@ -44,9 +44,10 @@ Ask all three in one `AskUserQuestion` call:
      Actor, Capability, Concept, Process, Event, Rule, Decision.
    - **Empty**: no types; you define them in `.ontology/schema.json`.
 3. **Seed depth**: How much should I map now?
-   - **Skeleton (Recommended)**: about 20–40 entries: areas, actors, the main
-     capabilities, the core concepts, and the business-level rules. You can deepen one
-     area at a time afterwards.
+   - **Skeleton (Recommended)**: about 5–10 entries per area: areas, actors, the main
+     capabilities, the core concepts, the business-level rules, and how the areas depend
+     on each other. A large product is seeded in the areas the questions are about first.
+     You can deepen one area at a time afterwards.
    - **None**: create an empty graph.
 
 With **Empty**, seeding has no types to use, so treat it as **None** and say so.
@@ -224,8 +225,13 @@ or statement, with the names agreed in step 5. Never use a word from a Concept's
 If you need a Concept the list lacks, propose it with its `aliases`, `avoid` and
 `distinct_from`, and list it as new for the review.
 
-**Stay inside the skeleton.** Aim for about 20–40 entries in total. Each one should help
-answer a competency question. If a candidate answers none, leave it out. The one
+**Stay inside the skeleton.** Aim for about 5–10 entries per area, plus the Actors and
+Concepts the areas share. Each one should help answer a competency question. If a
+candidate answers none, leave it out. When the survey finds more areas than the
+questions are about, record every Area with its `responsibility` and its seams (below),
+but seed Capabilities, Concepts and Rules only in the areas the questions are about.
+Leave each unseeded Area without a `reviewed` date, so refresh treats it as unreviewed,
+and offer it in the report one area at a time. The one
 exception is a reachable command kept under the entry-point check above. `validate` may
 warn that it serves no question; keep it, and give the reason in the report.
 
@@ -293,6 +299,11 @@ its first review.
   order to the code.
 - Give each Capability a `part_of` link to its Area, and each Rule a `constrains` link
   to what it applies to. `validate` warns when either is missing.
+- Record the seams. Link each Area with `depends_on` to every other Area and every
+  outside-system Actor it cannot work without, for example a setup area that depends on
+  the credits area and on the payment provider. Record a seam once, at the Area level,
+  even when several of its Capabilities cross it. These links tell an agent what a
+  change in one area can break elsewhere.
 - If the repo's own glossary uses a vendor or protocol term and the user decides to keep
   it, treat that as a deliberate exception: keep a vendor term only in the `aliases` of
   the Actor named for its role, and keep a protocol term only as an alias on a Concept.
@@ -308,11 +319,11 @@ areas: the top-level product features in the README and the code's main modules.
 count is an estimate; the survey settles the real Areas. When the count is more than
 three and you have a subagent tool, give each candidate area to its own read-only
 `Explore` subagent in parallel. Hand each one this section, the competency questions,
-the agreed vocabulary from step 5, its share of the entry budget, the schema (run
+the agreed vocabulary from step 5, the per-area entry budget, the schema (run
 `ontology.py types`), and the batch format from `SKILL.md`. Ask each for candidate ops as
 JSONL, the code evidence for each candidate (for the review only), the path from an
 entry point for each Capability, the area's entry points with each one's Capability or
-dismissal reason, and a list of anything it was unsure of. When the count is three or
+dismissal reason, the other areas and outside systems the area cannot work without, and a list of anything it was unsure of. When the count is three or
 fewer, or you have no subagent tool, survey the areas one at a time yourself. Say in the
 report which of these applied.
 
@@ -485,6 +496,8 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
   `planned`, with where the path from an entry point breaks or what placeholder outcome
   it gives
 - each Capability an Actor of kind `time` or `system` uses, with when it runs
+- the seams: each area's `depends_on` links, and each Area left unseeded, offered one
+  area at a time
 - each entry point dismissed in the survey, with its reason, and each Capability kept
   only because an agent could mistake it for something destructive or for another
   Capability

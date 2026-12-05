@@ -214,6 +214,7 @@ The log is append-only, so every applied write is recoverable from `graph.jsonl`
 | What identifies C? | `neighbors --id C --rel identified_by --direction out` |
 | What does area A cover? | `neighbors --id A --rel part_of --direction in` |
 | What does X depend on? | `neighbors --id X --rel depends_on --direction out` |
+| What can a change in area A break? | `neighbors --id A --rel depends_on --direction in`: the areas that cannot work without A |
 
 If a question has no recipe and the map cannot answer it, the answer is probably better
 found in the code. Read the code; do not grow the map to cover it.

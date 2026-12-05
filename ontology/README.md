@@ -138,8 +138,11 @@ X", "where is X handled", "how does X work".
   can enter; a state the code declares but never enters goes in the report. One link
   holds one set of props, so a Capability records its overall change on a Concept;
   when the step-by-step mapping matters, the wizard splits the Capability by outcome.
-- **Skeleton first.** The default seed is about 20–40 entries: areas, actors, the main
-  capabilities, the core concepts, and the business-level rules. The wizard checks every
+- **Skeleton first.** The default seed is about 5–10 entries per area: areas, actors,
+  the main capabilities, the core concepts, the business-level rules, and the seams,
+  each Area's `depends_on` links to the other areas and outside systems it cannot work
+  without. In a large product, every Area and its seams go in, but only the areas the
+  questions are about are seeded; the rest stay unreviewed for refresh to pick up. The wizard checks every
   Rule against the code itself before you review the seed. Afterwards it offers to
   deepen one area at a time.
 - **Overlap report.** After the map is written, the wizard lists where it repeats the

@@ -14,6 +14,17 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-12-05
+
+- **ontology**: a flat budget of 20–40 entries does not scale to a larger codebase. The skeleton
+  is now about 5–10 entries per area. In a product with more areas than the questions are
+  about, setup records every Area but seeds only the ones the questions are about, and
+  leaves the rest unreviewed for refresh to pick up one area at a time. Setup also records
+  the seams between domains: each Area's `depends_on` links to the other areas and outside
+  systems it cannot work without. An agent can then ask what a change in one area might
+  break, and refresh checks the seams on every area it reviews.
+  ([setup](../ontology/skills/ontology/workflows/setup.md))
+
 ## 2026-12-03
 
 - **ontology**: a third clean run on the same macOS contacts app scored 8 of 10 expected

@@ -62,6 +62,9 @@ for behavior no one asks for, such as work at launch, on a schedule or on an emp
 state, as setup step 6 describes. A visible switch or option that an actor can change
 but that changes nothing is `stubbed`.
 
+Check the area's seams: each `depends_on` link from the area still matches another area
+or outside system the area cannot work without, and no such dependency is missing.
+
 List the area's entry points, as setup step 6's entry-point check does: menus and their
 commands, screens and their buttons, settings switches and options, command-line
 commands, routes and endpoints, and work at launch, on a schedule or on an empty state.
@@ -78,6 +81,8 @@ an agent could mistake it for something destructive or for another Capability.
 | Behavior at launch, on a schedule or on an empty state with no entity | Collect an `add` of a Capability that an Actor of kind `time` or `system` uses, with its `availability` and links |
 | Concept state the code no longer enters, or never entered | Collect an `update` that drops it from `states`, and list it in the report |
 | Behavior in code with no entity | Collect an `add` and its links, in domain terms |
+| Area that now depends on another area or outside system, or no longer does | Collect a `link` or an `unlink` of `depends_on` from the Area |
+| Area with no `reviewed` date and no Capabilities, left unseeded by setup | Survey it with setup step 6's rules and its per-area budget, after the user's OK |
 | Entry point that maps to no Capability | Collect an `add` of the Capability it serves, or dismiss it with a reason for the report |
 | Entity whose behavior is gone | Ask the user before removing it |
 | `Decision` or `Rule` the code contradicts | Show the text and the contradicting code; ask whether the code or the record is wrong. If the record is wrong, collect an `update` or a removal. If the code is wrong, keep the Rule (it is still the promise) and list the regression in the report as a bug to fix |
