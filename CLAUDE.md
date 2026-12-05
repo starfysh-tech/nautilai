@@ -79,17 +79,24 @@ check locally before pushing:
 claude plugin validate ./<plugin> --strict
 ```
 
-Bundled scripts that have logic worth testing carry a self-contained suite
-(currently `commitcraft/`, `autodev/`, and `rbac-django/`). Run them directly —
-they build throwaway fixtures (commitcraft stubs `gh`; rbac-django writes
-Django-shaped files under a temp dir), so they're offline and side-effect-free:
+Bundled scripts that have logic worth testing carry a self-contained, offline
+suite (fixtures are throwaway; `gh` and `claude` are stubbed). The authoritative
+list is the steps of the `validate` job in `.github/workflows/validate.yml` —
+read it rather than trusting a copy here, and run the suite for every plugin you
+touch, e.g.:
 
 ```bash
 bash commitcraft/tests/detect-rp.test.sh
-bash autodev/tests/scripts.test.sh
-bash autodev/tests/tdd.test.sh
 python3 rbac-django/tests/test_route_scan.py
 ```
+
+The same job also runs checks an agent can trip without touching a test:
+marketplace sync (`.github/scripts/check-marketplace-sync.sh`), the plugin-root
+adapter line (`.github/scripts/check-plugin-root-note.sh`), the Hermes mirror
+(`hermes/sync-resources.sh --check`), shellcheck on every shell script
+(`bash .github/scripts/shell-files.sh | xargs -0 -r shellcheck -x -S warning`),
+actionlint, issue-form schema checks, and `py_compile` on all Python. The
+worktree-lanes suite also runs on macOS under bash 3.2.
 
 ## Versioning
 
@@ -102,6 +109,10 @@ pass** — publishing the tag + GitHub Release with no manual step. Merging a
 `RELEASE_PLEASE_TOKEN` PAT rather than `GITHUB_TOKEN` so the release PR's checks
 actually run and the merge re-triggers the release; if releases stop publishing,
 check that secret first.
+
+**A merge to `main` is a production release.** Agents (including unattended
+workers) stop at an open, green PR and never merge it — the maintainer merges.
+Never enable auto-merge on a non-release PR.
 
 > Note: `commitcraft/templates/release-please-config.json` is a *template CommitCraft ships into end-user repos* during `setup` — it is **not** nautilai's own release config. Don't edit it to manage this repo's versions.
 
