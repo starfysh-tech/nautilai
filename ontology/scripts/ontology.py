@@ -1983,18 +1983,58 @@ def review_marker(e: dict) -> str:
     return f" (reviewed {' '.join(parts)})" if parts else ""
 
 
+def _text_list(value) -> list[str]:
+    """The non-empty strings in a list property; nothing when it is not a list."""
+    return [x for x in value if isinstance(x, str) and x.strip()] if isinstance(value, list) else []
+
+
+def _concept_detail(e: dict) -> str:
+    """A Concept's text in summary: its definition, then " (aliases: a, b; avoid: c)" with
+    only the lists it holds."""
+    p = e["props"]
+    out = p["definition"] if isinstance(p.get("definition"), str) else ""
+    extras = [f"{key}: {', '.join(vals)}" for key in ("aliases", "avoid") if (vals := _text_list(p.get(key)))]
+    return out + (f" ({'; '.join(extras)})" if extras else "")
+
+
+def _entity_detail(e: dict) -> str:
+    """The text summary prints after an entity's label: a Rule's statement, a Concept's
+    definition and names, otherwise its summary; empty when it has none."""
+    p = e["props"]
+    if e["type"] == "Concept":
+        return _concept_detail(e)
+    if e["type"] == "Rule" and isinstance(p.get("statement"), str) and p["statement"] != label_of(e):
+        return p["statement"]
+    return brief(e).get("summary", "")
+
+
+def _summary_types(schema: dict) -> list[str]:
+    """The types summary lists: summary_types, with Concept added after Actor (or before
+    Capability, or at the end) when the schema defines it and summary_types leaves it out."""
+    types = list(schema.get("summary_types", []))
+    if "Concept" in types or "Concept" not in schema.get("types", {}):
+        return types
+    if "Actor" in types:
+        types.insert(types.index("Actor") + 1, "Concept")
+    elif "Capability" in types:
+        types.insert(types.index("Capability"), "Concept")
+    else:
+        types.append("Concept")
+    return types
+
+
 def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
-    """A section listing up to `limit` entities for each summary_types entry that has any."""
+    """A section listing up to `limit` entities for each summary type that has any."""
     lines: list[str] = []
-    for t in schema.get("summary_types", []):
+    for t in _summary_types(schema):
         items = sorted((e for e in g.entities.values() if e["type"] == t), key=lambda e: e["id"])
         if not items:
             continue
         plural = t[:-1] + "ies" if t.endswith("y") and t[-2:-1] not in "aeiou" else t + "s"
         lines += ["", f"## {plural}"]
         for e in items[:limit]:
-            b = brief(e)
-            lines.append(f"- `{b['id']}` {b['label']}" + (f": {b['summary']}" if b.get("summary") else "")
+            detail = _entity_detail(e)
+            lines.append(f"- `{e['id']}` {label_of(e)}" + (f": {detail}" if detail else "")
                          + availability_marker(e) + review_marker(e))
         if len(items) > limit:
             lines.append(f"- … {len(items) - limit} more (`find --type {t}`)")

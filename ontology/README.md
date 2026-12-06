@@ -56,7 +56,15 @@ X", "where is X handled", "how does X work".
   no value cleanly (behind a feature flag, only in development builds, dependent on a
   user setting, outdated, half-finished) is the user's call: the agent presents the
   options with their tradeoffs, recommends one, and states the condition in the
-  Capability's `summary`.
+  Capability's `summary`. Behavior simulated on purpose in a demo or pilot, and a
+  Capability that records something real while the outside outcome it stands for is
+  not, are the same kind of call.
+- **Rules are promises, checked on every path.** The wizard checks each Rule against
+  maintenance commands, seed and demo data, imports, and simultaneous requests, and
+  narrows or drops one that a side path breaks. A stub's limitation (no one can see a
+  report yet, because there is no screen for it) is never a Rule; it goes in the
+  Capability's `summary`. A Concept state that only seed or demo data holds is recorded
+  and marked as such in its definition.
 - **Every entry point is accounted for.** The survey lists the product's entry points:
   menus and their commands, screens and their buttons, settings switches, command-line
   commands, routes, and launch, scheduled and empty-state work. Each one maps to a

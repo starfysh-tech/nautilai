@@ -214,7 +214,9 @@ A Rule names a mistake that would still compile and pass type checks. If you can
 describe a believable change to the system that breaks it, it is not a Rule: a fact
 about a thing goes in its Concept's definition. A physical or outside constraint the
 system cannot break, such as "the carrier does not deliver to post office boxes", also
-goes in the definition of the Concept it limits.
+goes in the definition of the Concept it limits. A limitation that exists only because a
+Capability is not `available` is not a Rule either; it goes in that Capability's
+`summary`, as `SKILL.md` describes.
 
 **Scope every promise.** A Rule that does not hold everywhere says where it holds, for
 example "at the same branch" or "for the same account". Claiming more than the code
@@ -265,8 +267,9 @@ say so in the report: the commit does not include them.
   manages appointments, the appointment is a Concept with its lifecycle `states`, not
   just its time slot or its reminder.
 - Record only the states the code can enter. Find where the code sets each state. A
-  state the code declares but never enters stays out of `states`; note it for the
-  report.
+  state that only seed or demo data puts a record in stays in `states`, and the
+  Concept's definition says only seed or demo data holds it. A state that nothing
+  enters, not even seed data, stays out of `states`; note it for the report.
 - Prefer fewer, broader entries over a list of every screen or route: a capability is an
   outcome an actor cares about, and several entry points can serve one capability.
 - A side effect or a policy is not a Capability. "A customer earns one loyalty point per
@@ -364,7 +367,12 @@ digits needs an explicit `"id"`. Relate what you found with the relations
    the user can drop the line to undo it.
 2. Check every Rule yourself. Open the evidence for each one and confirm in the code
    that the promise holds as stated, and everywhere it claims to hold. A subagent's
-   evidence alone is not enough. Narrow a Rule's scope to what the code supports,
+   evidence alone is not enough. Confirm it also holds for maintenance and admin
+   commands, seed or demo data, imports, and two simultaneous requests. When one of
+   these breaks it, scope the Rule to what does hold, and list the exception for the
+   report. For example, "every change to an order leaves a history entry" becomes
+   "every change to an order made in the product leaves a history entry" when a command
+   that reloads demo orders writes no history. Narrow a Rule's scope to what the code supports,
    reword it, or move it to the uncertain list. Then name a believable change to the
    system that would break it and still compile; if you cannot, the Rule is a fact or
    a constraint of the world, so move it into its Concept's definition. When you
@@ -527,7 +535,8 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
 - each question revised after the survey, with the old text, the new text and the code
   evidence
 - the promises in the repo's product docs that the code does not keep, as candidates
-  for the user to confirm, and the states the code declares but never enters
+  for the user to confirm, and the states that nothing enters, not even seed data
+- each Rule scoped in step 7 because a side path breaks it, with that side path
 - the `validate` warnings left after step 8, and what you did about each
 - each intent the user stated that the code breaks, as a known bug
 - the merges made (with anything a forced merge dropped) and the uncertain candidates

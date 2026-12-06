@@ -228,7 +228,15 @@ mirrored into the skill directory; that mirror does not exist yet.
   not built. The `summary` command appends `[stubbed]`, `[built, not reachable]` or
   `[planned]`; never write the marker into a Capability's `summary` text. Never tell the
   user an actor gets a real outcome that is not `available`. Set `available` or `stubbed`
-  only after tracing the path yourself.
+  only after tracing the path yourself. Behavior simulated on purpose, or a real record
+  whose outside outcome is fake, is the user's call, presented with tradeoffs.
+- **A Rule must hold on every path, not just the main one.** Check it against maintenance
+  commands, seed and demo data, imports, and simultaneous requests. A stub's limitation
+  is never a Rule; it goes in the Capability's `summary`. A state only seed or demo data
+  holds is recorded and marked so in the Concept's definition.
+- **`summary` is the overview to read first.** It lists areas with their review, actors,
+  concepts with definitions, aliases and avoided words, capabilities with availability
+  markers, Rule statements, and the competency questions.
 - **Account for every entry point.** The survey lists menus and their commands, screens
   and their buttons, settings switches, command-line commands, routes, and launch,
   scheduled and empty-state work. Each maps to a Capability with its `availability`, or

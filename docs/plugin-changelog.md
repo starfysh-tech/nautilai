@@ -33,6 +33,13 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
   that had come from the two test apps are replaced with generic ones, so a run on
   those apps no longer tests memorised answers.
   ([refresh](../ontology/skills/ontology/workflows/refresh.md))
+- **ontology**: a first run on an unfamiliar app wrote Rules that a demo reset and
+  simultaneous requests break, turned a stub's missing screen into a permanent promise,
+  and dropped a state only seed data holds. Rules are now checked against side paths, a
+  stub's limitation stays in its Capability, and seed-only states are recorded and
+  marked. `summary` now prints Rule statements and the Concepts, so an agent orienting
+  from it sees the promises and vocabulary without a second query.
+  ([setup](../ontology/skills/ontology/workflows/setup.md))
 
 ## 2026-12-05
 

@@ -50,7 +50,9 @@ as what it is, for example "confirms the order without recording a payment".
 
 Some Capabilities do not fit the four values cleanly: behind a feature flag, present
 only in development or test builds, dependent on a user setting or a device capability,
-built but outdated or superseded, half-finished, or something else. Never decide these
+built but outdated or superseded, half-finished, simulated on purpose in a demo or pilot
+(it records what would happen but contacts no outside system), real in what it records
+but not in the outside outcome it stands for, or something else. Never decide these
 silently. Present each case to the user with the options and the tradeoff of each,
 recommend one, and record the user's choice. For example, `available` tells an agent
 the code path is live and must keep working, but overstates it for users who never see
@@ -91,6 +93,13 @@ the code breaks, that is a known bug: put it in your report, not into the map. A
 in a product document in the repo that the code does not keep also goes in your report,
 as a candidate for the user to confirm.
 
+A Rule states the promise the product means to keep, not a limitation that exists only
+because a Capability is `stubbed`, `built_not_reachable` or `planned`. Put that
+limitation in the Capability's `summary` instead, or an agent that finishes the
+Capability is told it broke a Rule. When sharing reviews is stubbed, "customers never see
+other customers' reviews before they are approved" is a Rule; "customers never see other
+customers' reviews" is not.
+
 Every Rule says where it holds when it does not hold everywhere, for example "at the same
 branch" or "for the same account". Claiming more than the code delivers is an error: "a
 member borrows at most five books" was wrong because each branch counted only its own
@@ -117,8 +126,10 @@ one Actor of kind `time`, however many timers the code runs. Link concepts with
 `owns`, `identified_by`, `derived_from`, or `is_a`; `relates_to` is the fallback when
 none fits. Record a lifecycle step as a `changes` link with `from_state` and `to_state`.
 
-- **States.** Record only the states the code can enter. A state the code declares but
-  never enters goes in your report, not in the Concept's `states`.
+- **States.** Record only the states the code can enter. A state that only seed or demo
+  data puts a record in, and no product action enters, is recorded too: say in the
+  Concept's definition that only seed or demo data holds it. A state that nothing
+  enters, not even seed data, goes in your report, not in the Concept's `states`.
 - **Lifecycles.** One link holds one set of props, so one Capability records its overall
   change on a Concept: `from_state` lists the states it starts from, and `to_state` lists
   the states it can end in. When the step-by-step mapping matters, split the Capability
@@ -236,7 +247,7 @@ found in the code. Read the code; do not grow the map to cover it.
 | Command | Purpose |
 |---|---|
 | `status` | Whether a store exists, where, shared or local, counts (`records` counts the records replayed from the log; one batch line holds many) |
-| `summary [--limit N]` | Markdown overview: counts by type, the main areas (each with its review, as "(reviewed YYYY-MM-DD at abc1234)"), actors, capabilities (each one that is not `available` marked `[stubbed]`, `[built, not reachable]` or `[planned]`), the rules, and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
+| `summary [--limit N]` | Markdown overview: counts by type, the main areas (each with its review, as "(reviewed YYYY-MM-DD at abc1234)"), actors, concepts (each with its definition, aliases and avoided words), capabilities (each one that is not `available` marked `[stubbed]`, `[built, not reachable]` or `[planned]`), the rules (each with its statement), and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
 | `types` | The schema: every type, property, and relation with its description |
 | `find [--type T] [--where JSON] [--text S]` | Search entities. Each `--text` hit carries `matched`, the property that matched |
 | `get --id ID` | One entity with incoming and outgoing relations |

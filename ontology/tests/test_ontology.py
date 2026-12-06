@@ -942,8 +942,45 @@ class CompetencyAnswerTests(SeededFixture, unittest.TestCase):
         self.assertIn("- [answered] What changes an order? (cap:place-order)", text)
         self.assertIn("- [open] Who can refund?", text)
         self.assertIn("- [out of scope] How is tax filed?", text)
-        self.assertIn("## Rules\n- `rule:loose-rule` Loose rule\n- `rule:paid-once` Paid once", text)
+        self.assertIn("## Rules\n- `rule:loose-rule` Loose rule: Applies to nothing\n"
+                      "- `rule:paid-once` Paid once: Pay once", text)
         self.assertEqual(self.repo.ok("status")["competency_questions"], 3)
+
+
+class SummaryRulesAndConceptsTests(SeededFixture, unittest.TestCase):
+    def test_rule_line_shows_statement_or_label_only(self):
+        edit_schema(self.repo, lambda s: s["types"]["Rule"].update(required=[]))
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Rule", "props": {"name": "Paid once", "statement": "An order is paid once"}},
+            {"op": "add", "type": "Rule", "props": {"statement": "Prices include tax"}},
+            {"op": "add", "type": "Rule", "props": {"name": "No statement"}}))
+        text = self.repo.ok("summary")
+        self.assertIn("- `rule:paid-once` Paid once: An order is paid once\n", text)
+        self.assertIn("- `rule:prices-include-tax` Prices include tax\n", text)
+        self.assertIn("- `rule:no-statement` No statement\n", text)
+
+    def test_concepts_section_sits_between_actors_and_capabilities(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Actor", "props": {"name": "Buyer", "kind": "person"}},
+            {"op": "add", "type": "Concept", "props": {"name": "Cart", "definition": "Things to buy",
+                                                       "aliases": ["basket", "bag"], "avoid": ["trolley"]}}))
+        text = self.repo.ok("summary")
+        self.assertIn("## Actors\n- `actor:buyer` Buyer\n\n## Concepts\n"
+                      "- `term:cart` Cart: Things to buy (aliases: basket, bag; avoid: trolley)\n"
+                      "- `term:order` Order: A customer request to buy\n\n## Capabilities\n", text)
+
+    def test_concept_shows_only_the_lists_it_holds(self):
+        self.repo.ok("add", "--type", "Concept", "--props",
+                     '{"name":"Refund","definition":"Money returned","avoid":["chargeback"]}')
+        self.assertIn("- `term:refund` Refund: Money returned (avoid: chargeback)\n", self.repo.ok("summary"))
+
+    def test_limit_applies_to_concepts(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Concept", "props": {"name": "Cart", "definition": "Things to buy"}},
+            {"op": "add", "type": "Concept", "props": {"name": "Refund", "definition": "Money returned"}}))
+        text = self.repo.ok("summary", "--limit", "1")
+        self.assertIn("## Concepts\n- `term:cart` Cart: Things to buy\n- … 2 more (`find --type Concept`)", text)
+        self.assertNotIn("term:refund", text)
 
 
 class CompactHistoryTests(SeededFixture, unittest.TestCase):

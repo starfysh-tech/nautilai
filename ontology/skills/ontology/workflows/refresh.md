@@ -88,11 +88,12 @@ an agent could mistake it for something destructive or for another Capability.
 | Map matches the code | Nothing |
 | Entity wrong in a detail | Collect an `update` |
 | Capability whose `availability` changed between any of `available`, `stubbed`, `built_not_reachable` and `planned`: an actor can now reach it, nothing reaches it any more, or a stubbed outcome became real (`available`) | Trace it from an entry point (an app launch, a screen, a route, a command) and collect an `update` to the new value. Reword any summary, Rule or `expected` answer that describes a real outcome the actor does not get today, or that still calls a now-real outcome a placeholder |
-| Capability that does not fit the four `availability` values cleanly: behind a feature flag, only in development or test builds, dependent on a user setting or a device capability, outdated or superseded, half-finished | Present the options and the tradeoff of each, recommend one, and collect an `update` with the user's choice. State the condition in its `summary`, and list the call in the report |
+| Capability that does not fit the four `availability` values cleanly: behind a feature flag, only in development or test builds, dependent on a user setting or a device capability, outdated or superseded, half-finished, or another case `SKILL.md` lists | Present the options and the tradeoff of each, recommend one, and collect an `update` with the user's choice. State the condition in its `summary`, and list the call in the report |
 | Capability that removes, replaces or combines things without saying what is kept, what moves to another entry, and what is discarded | Collect an `update` that says so. When another Capability's output loses information that this one later deletes, say so in the Rule or summary that covers the deletion |
 | Capability `summary` text that carries a marker such as `[stubbed]` | Collect an `update` that removes it; the `summary` command adds the marker |
 | Behavior at launch, on a schedule or on an empty state with no entity | Collect an `add` of a Capability that an Actor of kind `time` or `system` uses, with its `availability` and links |
-| Concept state the code no longer enters, or never entered | Collect an `update` that drops it from `states`, and list it in the report |
+| Concept state that nothing enters any more, or ever did, not even seed or demo data | Collect an `update` that drops it from `states`, and list it in the report |
+| Concept state that only seed or demo data puts a record in | Keep it in `states`. Collect an `update` that says in the Concept's definition that only seed or demo data holds it, if it does not say so |
 | Behavior in code with no entity | Collect an `add` and its links, in domain terms |
 | Area that now depends on another area or outside system, or no longer does | Collect a `link` or an `unlink` of `depends_on` from the Area |
 | Capability-level `depends_on` that duplicates or replaces an Area-level seam | Collect a `link` of `depends_on` at the Area, if it is missing, and an `unlink` at the Capability |
@@ -104,6 +105,7 @@ an agent could mistake it for something destructive or for another Capability.
 | Two entities of one type for the same behavior | Ask the user, then collect a `merge` into the clearer one. Move any better text from the duplicate across with an `update` first; if `merge` refuses, resolve each conflict it names. Use `"force": true` only after showing the user what it would drop |
 | Entry that serves no question | Ask the user whether a question is missing or the entry should go |
 | Rule that claims more than the code delivers | Show the Rule and the code; propose a narrower scope ("at the same branch", "for the same account") and ask |
+| Rule that a maintenance or admin command, seed or demo data, an import, or two simultaneous requests breaks | Check each Rule in the area against these side paths, as setup step 7 does. Show the Rule and the side path; propose a scope that holds ("every action in the product") and ask. List the exception in the report |
 | Rule that states a physical or outside limit the system cannot break, or a fact no believable change to the system could break | Ask the user, then move it into the definition of the Concept it limits and remove the Rule |
 | Promise in the repo's product docs that the code does not keep | List it in the report as a candidate for the user to confirm; do not add it to the map |
 | Outside system named by its product | Collect a `rename` and an `update` that name the Actor by its role and move the product name to its `aliases`; list it with the vocabulary exceptions in the report |
@@ -188,7 +190,8 @@ whether the map or the behavior had changed, the `file:line` per clause of each 
 changed `expected` answer and any edge-behavior gap, the clauses added to entries or
 `answered_by` so the map states each answer, the entry points dismissed with their
 reasons, the questions revised with their evidence, the product-doc promises and
-never-entered states left for the user to confirm, the test for each Rule in the reviewed areas (with `file:line`, or
+never-entered states left for the user to confirm, the side paths that Rules were scoped
+around, the test for each Rule in the reviewed areas (with `file:line`, or
 "no test found"), which areas were marked reviewed, which areas were anchored on a date instead of a
 commit, which areas were left unreviewed, and the
 questions and warnings still open.
