@@ -597,17 +597,18 @@ class MergeConflictTests(SeededFixture, unittest.TestCase):
 
     def test_wording_override_in_batch_but_non_string_still_blocks(self):
         self.add_purchase(definition="Other wording")
-        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"A","statement":"One","severity":"must"}')
-        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"B","statement":"Two","severity":"should"}')
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"A","statement":"One","rationale":"X"}')
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"B","statement":"Two","rationale":"Y"}')
         r = self.repo.ok("apply", "--file", "-", stdin=batch(
             {"op": "merge", "from": "term:purchase", "into": "term:order"},
             {"op": "merge", "from": "rule:b", "into": "rule:a"}))["results"]
         self.assertEqual(r[0]["overridden"], [{"prop": "definition", "dup_value": "Other wording"}])
-        self.assertEqual(sorted(o["prop"] for o in r[1]["overridden"]), ["severity", "statement"])
+        self.assertEqual(sorted(o["prop"] for o in r[1]["overridden"]), ["rationale", "statement"])
         # A string KEEP lacks still blocks: it would be lost, not reworded.
         self.repo.ok("add", "--type", "Rule", "--props", '{"name":"C","statement":"Three","rationale":"Why"}')
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"D","statement":"Four"}')
         self.assertIn("property 'rationale'", self.repo.fails(
-            "apply", "--file", "-", stdin=batch({"op": "merge", "from": "rule:c", "into": "rule:a"})))
+            "apply", "--file", "-", stdin=batch({"op": "merge", "from": "rule:c", "into": "rule:d"})))
 
     def test_prop_keep_lacks_refused(self):
         self.add_purchase(states=["open"])
@@ -662,6 +663,7 @@ class RelationIdentityTests(SeededFixture, unittest.TestCase):
     def test_relink_with_new_props_reports_updated(self):
         out = self.repo.ok(*self.link({"to_state": "paid"}))
         self.assertEqual(out["results"], [{"updated": "cap:place-order -changes-> term:order"}])
+        self.assertEqual(out["warnings"], [])
         self.assertEqual(out["written"], 1)
         self.assertEqual(self.repo.ok(*self.link({"to_state": "paid"}))["results"],
                          [{"exists": "cap:place-order -changes-> term:order"}])
@@ -910,7 +912,26 @@ class CompetencyAnswerTests(SeededFixture, unittest.TestCase):
         self.set_questions(["Who can refund?"])
         _, out = validate_out(self.repo)
         self.assertFalse(any("not covered" in w for w in out["warnings"]))
-        self.assertTrue(any("coverage of" in w and "unchecked" in w for w in out["warnings"]))
+        self.assertIn("no competency question has answered_by, so coverage of 7 Concept/Capability/Rule "
+                      "entities is unchecked (expected before questions are answered)", out["warnings"])
+
+    def test_rule_on_area_or_its_ancestor_covers_its_capabilities(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Area", "props": {"name": "Shop", "responsibility": "Everything sold"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Shop rule", "statement": "Prices include tax"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Wishlist", "summary": "Save for later"}},
+            {"op": "link", "from": "area:checkout", "rel": "part_of", "to": "area:shop"},
+            {"op": "link", "from": "rule:shop-rule", "rel": "constrains", "to": "area:shop"},
+            {"op": "link", "from": "cap:wishlist", "rel": "part_of", "to": "area:shop"},
+            {"op": "link", "from": "cap:browse", "rel": "part_of", "to": "area:checkout"}))
+        self.set_questions([{"question": "What applies to prices?", "answered_by": ["rule:shop-rule"]}])
+        w = "\n".join(validate_out(self.repo)[1]["warnings"])
+        # cap:wishlist via its own area; cap:browse and cap:place-order via an ancestor area.
+        for eid in ("cap:wishlist", "cap:browse", "cap:place-order"):
+            self.assertNotIn(f"{eid}: not covered", w)
+        self.assertIn("term:island: not covered by any competency question (not in an answered_by, nor one hop "
+                      "from an entity that is, nor in an area constrained by a rule that is)", w)
+        self.assertIn("term:cart: not covered", w)  # a concept, not part_of any area
 
     def test_summary_markers_and_rules(self):
         self.set_questions([
@@ -1239,11 +1260,9 @@ class RulesTests(SeededFixture, unittest.TestCase):
             {"op": "link", "from": "area:checkout", "rel": "part_of", "to": "area:store"},
             {"op": "add", "type": "Concept", "props": {"name": "Price", "definition": "What it costs"}},
             {"op": "link", "from": "cap:place-order", "rel": "reads", "to": "term:price"},
-            {"op": "add", "type": "Rule", "props": {"name": "Pay once", "statement": "An order is paid once",
-                                                    "severity": "must"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Pay once", "statement": "An order is paid once"}},
             {"op": "add", "type": "Rule", "props": {"statement": "Orders have an owner"}},
-            {"op": "add", "type": "Rule", "props": {"name": "Prices shown", "statement": "Prices are shown",
-                                                    "severity": "should"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Prices shown", "statement": "Prices are shown"}},
             {"op": "add", "type": "Rule", "props": {"name": "Checkout open", "statement": "Checkout is open"}},
             {"op": "add", "type": "Rule", "props": {"name": "Store legal", "statement": "The store obeys law"}},
             {"op": "add", "type": "Rule", "props": {"name": "Elsewhere", "statement": "Unrelated"}},
@@ -1255,20 +1274,12 @@ class RulesTests(SeededFixture, unittest.TestCase):
             {"op": "link", "from": "rule:store-legal", "rel": "constrains", "to": "area:store"}))
 
     def test_direct_concepts_and_areas(self):
-        self.repo.ok("update", "--id", "rule:pay-once", "--set",
-                     '{"basis":"confirmed_in_code","reviewed":"2026-11-29"}')
-        n = {"basis": None, "reviewed": None}
         self.assertEqual(self.repo.ok("rules", "--id", "cap:place-order"), [
-            {"id": "rule:pay-once", "statement": "An order is paid once", "severity": "must",
-             "basis": "confirmed_in_code", "reviewed": "2026-11-29", "via": "direct"},
-            {"id": "rule:orders-have-an-owner", "statement": "Orders have an owner", "severity": None, **n,
-             "via": "term:order"},
-            {"id": "rule:prices-shown", "statement": "Prices are shown", "severity": "should", **n,
-             "via": "term:price"},
-            {"id": "rule:checkout-open", "statement": "Checkout is open", "severity": None, **n,
-             "via": "area:checkout"},
-            {"id": "rule:store-legal", "statement": "The store obeys law", "severity": None, **n,
-             "via": "area:store"}])
+            {"id": "rule:pay-once", "statement": "An order is paid once", "via": "direct"},
+            {"id": "rule:orders-have-an-owner", "statement": "Orders have an owner", "via": "term:order"},
+            {"id": "rule:prices-shown", "statement": "Prices are shown", "via": "term:price"},
+            {"id": "rule:checkout-open", "statement": "Checkout is open", "via": "area:checkout"},
+            {"id": "rule:store-legal", "statement": "The store obeys law", "via": "area:store"}])
 
     def test_area_sees_its_ancestors_and_missing_id(self):
         self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "area:checkout")],
@@ -1518,12 +1529,12 @@ class ReviewFixTests(SeededFixture, unittest.TestCase):
         self.assertEqual(edges[0]["props"], {})
         self.assertTrue(self.repo.ok("validate")["valid"])
 
-    def test_status_counts_log_records(self):
-        self.assertEqual(self.repo.ok("status")["log_records"], 5)
+    def test_status_counts_records(self):
+        self.assertEqual(self.repo.ok("status")["records"], 5)
         self.repo.ok("apply", "--file", "-", stdin=batch(
             *({"op": "add", "type": "Event", "props": {"name": f"E{i}"}} for i in range(3))))
         status = self.repo.ok("status")
-        self.assertEqual(status["log_records"], 8)
+        self.assertEqual(status["records"], 8)
         self.assertEqual(len(log_path(self.repo).read_text().splitlines()), 6)
 
     def test_upgrade_schema_exclude(self):
@@ -1531,11 +1542,11 @@ class ReviewFixTests(SeededFixture, unittest.TestCase):
             del s["types"]["Decision"]
             for r in ("governs", "supersedes"):
                 del s["relations"][r]
-            del s["types"]["Rule"]["properties"]["basis"]
+            del s["types"]["Rule"]["properties"]["rationale"]
         edit_schema(self.repo, drop)
         out = self.repo.ok("upgrade-schema", "--exclude", "Decision, governs,supersedes", "--apply")
         self.assertEqual((out["added"]["types"], out["added"]["relations"], out["added"]["properties"]),
-                         ([], [], {"Rule": ["basis"]}))
+                         ([], [], {"Rule": ["rationale"]}))
         self.assertTrue(out["valid"])
         self.assertNotIn("Decision", json.loads(schema_path(self.repo).read_text())["types"])
         self.assertIn("--exclude", self.repo.ok("upgrade-schema", "--help"))
@@ -1544,7 +1555,8 @@ class ReviewFixTests(SeededFixture, unittest.TestCase):
         repo = Repo()
         try:
             repo.ok("init", "--shared")
-            self.assertIn("*.tmp", (repo.root / ".ontology/.gitignore").read_text().splitlines())
+            self.assertEqual((repo.root / ".ontology/.gitignore").read_text().splitlines(),
+                             [".lock", "*.bak", "*.tmp", "seed.jsonl"])
         finally:
             repo.cleanup()
         self.repo.ok("add", "--type", "Concept", "--props", '{"name":"Purchase","definition":"d"}')
@@ -1566,19 +1578,35 @@ class ReviewFixTests(SeededFixture, unittest.TestCase):
         self.assertEqual(self.repo.ok("questions", "list")[0]["question"], "注文とは?")
 
 
-class RuleProvenanceTests(SeededFixture, unittest.TestCase):
-    def test_basis_and_reviewed(self):
-        rule = self.repo.ok("add", "--type", "Rule", "--props", json.dumps(
-            {"name": "Pay once", "statement": "An order is paid once", "basis": "confirmed_in_code",
-             "reviewed": "2026-11-29"}))
-        self.assertEqual(rule["results"], [{"added": "rule:pay-once"}])
-        self.repo.ok("update", "--id", "rule:pay-once", "--set", '{"basis":"stated_by_owner"}')
+OLD_RULE_PROPS = {"severity": {"enum": ["must", "should"]},
+                  "basis": {"enum": ["confirmed_in_code", "stated_by_owner"]},
+                  "reviewed": {"type": "string"}}
+
+
+class DroppedPropertiesTests(SeededFixture, unittest.TestCase):
+    def test_template_drops_unused_properties(self):
+        types = json.loads(TEMPLATE.read_text())["types"]
+        self.assertEqual(sorted(types["Rule"]["properties"]), ["name", "rationale", "statement"])
+        self.assertEqual(sorted(types["Capability"]["properties"]), ["availability", "name", "summary"])
+        self.assertIn("reviewed", types["Area"]["properties"])
+        self.assertIn("property 'basis'", self.repo.fails(
+            "add", "--type", "Rule", "--props", '{"statement":"x","basis":"stated_by_owner"}'))
+
+    def test_old_store_with_rule_provenance_still_works(self):
+        edit_schema(self.repo, lambda s: s["types"]["Rule"]["properties"].update(OLD_RULE_PROPS))
+        self.repo.ok("add", "--type", "Rule", "--props", json.dumps(
+            {"name": "Pay once", "statement": "An order is paid once", "severity": "must",
+             "basis": "confirmed_in_code", "reviewed": "2026-11-29"}))
+        self.repo.ok("link", "--from", "rule:pay-once", "--rel", "constrains", "--to", "cap:place-order")
         self.assertIn("'basis' must be one of", self.repo.fails(
             "update", "--id", "rule:pay-once", "--set", '{"basis":"guessed"}'))
-        schema = json.loads(TEMPLATE.read_text())
-        reviewed = schema["types"]["Rule"]["properties"]["reviewed"]
-        self.assertEqual(reviewed["type"], "string")
-        self.assertIn("YYYY-MM-DD", reviewed["description"])
+        self.assertTrue(self.repo.ok("validate")["valid"])
+        self.assertEqual(self.repo.ok("rules", "--id", "cap:place-order"),
+                         [{"id": "rule:pay-once", "statement": "An order is paid once", "via": "direct"}])
+        self.repo.ok("upgrade-schema", "--apply")
+        kept = json.loads(schema_path(self.repo).read_text())["types"]["Rule"]["properties"]
+        self.assertEqual({p: kept[p] for p in OLD_RULE_PROPS}, OLD_RULE_PROPS)
+        self.assertTrue(self.repo.ok("validate")["valid"])
 
 
 class RulesIsATests(SeededFixture, unittest.TestCase):
@@ -1610,6 +1638,53 @@ class RulesIsATests(SeededFixture, unittest.TestCase):
                          [("rule:orders-owned", "term:order"), ("rule:requests-answered", "term:request"),
                           ("rule:records-kept", "term:record")])
 
+    def test_concept_sees_rules_on_capabilities_that_change_or_read_it(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Capability", "props": {"name": "Audit order", "summary": "Staff check an order"}},
+            {"op": "link", "from": "cap:audit-order", "rel": "reads", "to": "term:order"},
+            {"op": "add", "type": "Rule", "props": {"name": "Audits logged", "statement": "Log every audit"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Carts priced", "statement": "Price the cart first"}},
+            {"op": "link", "from": "rule:audits-logged", "rel": "constrains", "to": "cap:audit-order"},
+            {"op": "link", "from": "rule:carts-priced", "rel": "constrains", "to": "cap:place-order"},
+            {"op": "link", "from": "rule:carts-priced", "rel": "constrains", "to": "cap:audit-order"},
+            {"op": "link", "from": "rule:orders-owned", "rel": "constrains", "to": "cap:place-order"}))
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:order")],
+                         [("rule:orders-owned", "direct"), ("rule:records-kept", "direct"),
+                          ("rule:requests-answered", "term:request"),
+                          ("rule:audits-logged", "cap:audit-order"), ("rule:carts-priced", "cap:audit-order")])
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:gift-order")][-1],
+                         ("rule:requests-answered", "term:request"))
+
+
+    def test_concept_sees_rules_on_areas_of_capabilities_that_change_or_read_it(self):
+        # A rule on an area reaches a concept through a capability in that area (or a sub-area)
+        # that reads or changes the concept: "maintenance never touches contacts".
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Area", "props": {"name": "Operations", "responsibility": "Keep it running"}},
+            {"op": "add", "type": "Area", "props": {"name": "Maintenance", "responsibility": "Tidy up"}},
+            {"op": "add", "type": "Concept", "props": {"name": "Contact", "definition": "A person to reach"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Clean up caches", "summary": "Drop stale"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Archive old", "summary": "Move old away"}},
+            {"op": "link", "from": "area:maintenance", "rel": "part_of", "to": "area:operations"},
+            {"op": "link", "from": "cap:clean-up-caches", "rel": "part_of", "to": "area:maintenance"},
+            {"op": "link", "from": "cap:clean-up-caches", "rel": "reads", "to": "term:contact"},
+            {"op": "link", "from": "cap:archive-old", "rel": "part_of", "to": "area:maintenance"},
+            {"op": "link", "from": "cap:archive-old", "rel": "changes", "to": "term:contact"},
+            {"op": "add", "type": "Rule", "props": {"name": "Hands off contacts",
+                                                    "statement": "Maintenance never touches contacts"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Ops logged", "statement": "Log all operations"}},
+            {"op": "add", "type": "Rule", "props": {"name": "Archive dry run", "statement": "Dry-run first"}},
+            {"op": "link", "from": "rule:hands-off-contacts", "rel": "constrains", "to": "area:maintenance"},
+            {"op": "link", "from": "rule:ops-logged", "rel": "constrains", "to": "area:operations"},
+            {"op": "link", "from": "rule:ops-logged", "rel": "constrains", "to": "area:maintenance"},
+            {"op": "link", "from": "rule:archive-dry-run", "rel": "constrains", "to": "cap:archive-old"}))
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:contact")],
+                         [("rule:archive-dry-run", "cap:archive-old"),
+                          ("rule:hands-off-contacts", "area:maintenance"), ("rule:ops-logged", "area:maintenance")])
+        self.repo.ok("unlink", "--from", "rule:ops-logged", "--rel", "constrains", "--to", "area:maintenance")
+        self.assertEqual([(r["id"], r["via"]) for r in self.repo.ok("rules", "--id", "term:contact")][-1],
+                         ("rule:ops-logged", "area:operations"))
+
 
 class OldStateSchemaTests(SeededFixture, unittest.TestCase):
     def test_list_state_accepted_when_schema_declares_string(self):
@@ -1630,8 +1705,7 @@ class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
         self.path = schema_path(self.repo)
 
         def make_old(s):
-            for p in ("basis", "reviewed"):
-                del s["types"]["Rule"]["properties"][p]
+            del s["types"]["Rule"]["properties"]["rationale"]
             del s["types"]["Concept"]["properties"]["distinct_from"]
             s["types"]["Concept"]["properties"]["owner_note"] = {"type": "string"}  # user-added
             s["types"]["Concept"]["description"] = "Our own words"
@@ -1646,9 +1720,9 @@ class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
         before = self.path.read_text()
         out = self.repo.ok("upgrade-schema")
         self.assertEqual(out, {"template": "application", "applied": False, "added": {
-            "types": [], "properties": {"Concept": ["distinct_from"], "Rule": ["basis", "reviewed"]},
+            "types": [], "properties": {"Concept": ["distinct_from"], "Rule": ["rationale"]},
             "relations": ["supersedes"], "relation_properties": {"changes": ["to_state"]},
-            "summary_types": ["Actor", "Capability", "Rule"]}})
+            "summary_types": ["Actor", "Capability", "Rule"], "enum_values": {}}})
         self.assertEqual(self.path.read_text(), before)
 
     def test_apply_is_additive_then_a_no_op(self):
@@ -1659,13 +1733,13 @@ class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
         self.assertEqual(concept["description"], "Our own words")
         self.assertEqual(concept["properties"]["owner_note"], {"type": "string"})
         self.assertIn("banned synonyms", concept["properties"]["avoid"]["description"])
-        self.assertIn("basis", s["types"]["Rule"]["properties"])
+        self.assertIn("rationale", s["types"]["Rule"]["properties"])
         # The old string type on from_state is left as it is; the engine tolerates it.
         self.assertEqual(s["relations"]["changes"]["properties"]["from_state"], {"type": "string"})
         self.assertIn("to_state", s["relations"]["changes"]["properties"])
         self.assertEqual(s["summary_types"], ["Area", "Actor", "Capability", "Rule"])
         self.assertEqual((s["competency_questions"], s["text_lint_allow"]), (["Who pays?"], ["FooBarBaz"]))
-        self.repo.ok("add", "--type", "Rule", "--props", '{"statement":"x","basis":"stated_by_owner"}')
+        self.repo.ok("add", "--type", "Rule", "--props", '{"statement":"x","rationale":"why"}')
         text = self.path.read_text()
         again = self.repo.ok("upgrade-schema", "--apply")
         self.assertFalse(again["applied"])
@@ -1686,6 +1760,258 @@ class UpgradeSchemaTests(SeededFixture, unittest.TestCase):
             self.assertFalse(out["applied"])
             self.assertFalse(any(out["added"].values()))
             self.assertEqual(self.path.read_text(), text)
+
+
+class AvailabilityAndActorAliasTests(SeededFixture, unittest.TestCase):
+    def test_summary_marks_unreachable_and_planned_capabilities(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Capability", "props": {"name": "Gift cards", "summary": "Pay with a gift card",
+                                                          "availability": "planned"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Reorder", "summary": "Buy the last order again",
+                                                          "availability": "built_not_reachable"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Track order", "summary": "See where it is",
+                                                          "availability": "available"}},
+            {"op": "add", "type": "Capability", "props": {"name": "Gift wrap", "summary": "Wrap it",
+                                                          "availability": "stubbed"}}))
+        text = self.repo.ok("summary")
+        self.assertIn("- `cap:gift-wrap` Gift wrap: Wrap it [stubbed]\n", text)
+        self.assertIn("- `cap:gift-cards` Gift cards: Pay with a gift card [planned]\n", text)
+        self.assertIn("- `cap:reorder` Reorder: Buy the last order again [built, not reachable]\n", text)
+        self.assertIn("- `cap:track-order` Track order: See where it is\n", text)
+        self.assertIn("- `cap:place-order` Place order: A customer buys what is in their cart\n", text)
+        self.assertIn("must be one of", self.repo.fails("update", "--id", "cap:reorder", "--set",
+                                                        '{"availability":"someday"}'))
+
+    def test_upgrade_schema_adds_availability_and_actor_aliases(self):
+        def drop(s):
+            del s["types"]["Capability"]["properties"]["availability"]
+            del s["types"]["Actor"]["properties"]["aliases"]
+        edit_schema(self.repo, drop)
+        self.repo.fails("update", "--id", "cap:place-order", "--set", '{"availability":"planned"}')
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertEqual(out["added"]["properties"], {"Actor": ["aliases"], "Capability": ["availability"]})
+        self.assertTrue(out["valid"])
+        self.repo.ok("update", "--id", "cap:place-order", "--set", '{"availability":"planned"}')
+
+    def test_upgrade_schema_extends_a_strict_subset_enum(self):
+        old = ["available", "built_not_reachable", "planned"]
+        edit_schema(self.repo, lambda s: s["types"]["Capability"]["properties"]["availability"].__setitem__(
+            "enum", list(old)))
+        self.assertIn("must be one of", self.repo.fails("update", "--id", "cap:place-order", "--set",
+                                                        '{"availability":"stubbed"}'))
+        dry = self.repo.ok("upgrade-schema")
+        self.assertEqual(dry["added"]["enum_values"], {"Capability.availability": ["stubbed"]})
+        self.assertFalse(dry["applied"])
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertEqual((out["applied"], out["valid"]), (True, True))
+        enum = json.loads(schema_path(self.repo).read_text())["types"]["Capability"]["properties"]["availability"]["enum"]
+        self.assertEqual(enum, old + ["stubbed"])  # existing order kept, new values appended
+        self.repo.ok("update", "--id", "cap:place-order", "--set", '{"availability":"stubbed"}')
+        self.assertFalse(self.repo.ok("upgrade-schema")["added"]["enum_values"])
+
+    def test_upgrade_schema_leaves_a_diverged_enum_alone(self):
+        mine = ["available", "retired"]
+        edit_schema(self.repo, lambda s: s["types"]["Capability"]["properties"]["availability"].__setitem__(
+            "enum", list(mine)))
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertEqual(out["added"]["enum_values"], {})
+        enum = json.loads(schema_path(self.repo).read_text())["types"]["Capability"]["properties"]["availability"]["enum"]
+        self.assertEqual(enum, mine)
+
+    def test_actor_aliases_take_part_in_vocabulary_and_merge(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Actor", "props": {"name": "Payment provider", "kind": "system",
+                                                     "aliases": ["Card processor"]}},
+            {"op": "add", "type": "Actor", "props": {"name": "Card processor", "kind": "system"}}))
+        warnings = self.repo.ok("validate")["warnings"]
+        self.assertIn("vocabulary: 'card processor' is the name or an alias of actor:card-processor, "
+                      "actor:payment-provider; one term should mean one thing (merge them, or rename one)",
+                      warnings)
+        self.repo.ok("update", "--id", "actor:payment-provider", "--set", '{"aliases":[]}')
+        self.repo.ok("merge", "--from", "actor:card-processor", "--into", "actor:payment-provider")
+        self.assertEqual(self.repo.ok("get", "--id", "actor:payment-provider")["props"]["aliases"],
+                         ["Card processor"])
+
+
+class LinkPropsAndSelfLinkTests(SeededFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.ok("update", "--id", "term:order", "--set", '{"states":["open","paid","failed"]}')
+        self.repo.ok("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order",
+                     "--props", '{"to_state":"paid"}')
+
+    LABEL = "cap:place-order -changes-> term:order"
+
+    def test_relink_with_different_props_warns_with_old_props(self):
+        out = self.repo.ok("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order",
+                           "--props", '{"to_state":"failed"}')
+        self.assertEqual(out["results"], [{"updated": self.LABEL, "replaced_props": {"to_state": "paid"}}])
+        self.assertEqual(out["warnings"], [
+            f'{self.LABEL}: replaced the link\'s earlier props {{"to_state": "paid"}}; one link holds one set of props'])
+        self.assertEqual(out["written"], 1)
+
+    def test_identical_relink_is_a_silent_noop(self):
+        out = self.repo.ok("link", "--from", "cap:place-order", "--rel", "changes", "--to", "term:order",
+                           "--props", '{"to_state":"paid"}')
+        self.assertEqual((out["results"], out["warnings"], out["written"]), ([{"exists": self.LABEL}], [], 0))
+
+    def test_batch_relinks_each_warn(self):
+        link = {"op": "link", "from": "cap:place-order", "rel": "changes", "to": "term:order"}
+        out = self.repo.ok("apply", "--file", "-", stdin=batch(
+            {**link, "props": {"to_state": "failed"}}, {**link, "props": {"from_state": "open"}}))
+        self.assertEqual([r.get("replaced_props") for r in out["results"]],
+                         [{"to_state": "paid"}, {"to_state": "failed"}])
+        self.assertEqual([w.split(": replaced")[0] for w in out["warnings"] if "replaced" in w],
+                         [self.LABEL, self.LABEL])
+        self.assertEqual(self.repo.ok("get", "--id", "term:order")["in"],
+                         [{"rel": "changes", "from": "cap:place-order", "props": {"from_state": "open"}}])
+
+    def test_self_link_refused_for_every_relation(self):
+        self.repo.ok("add", "--type", "Rule", "--props", '{"statement":"Orders are paid once"}')
+        cases = [("term:order", "relates_to"), ("term:order", "is_a"), ("area:checkout", "part_of"),
+                 ("rule:orders-are-paid-once", "constrains")]
+        for eid, rel in cases:
+            err = self.repo.fails("link", "--from", eid, "--rel", rel, "--to", eid)
+            self.assertIn(f"{eid} -{rel}-> {eid}: an entity cannot link to itself", err)
+            self.assertNotIn("cycle", err)
+
+    def test_validate_reports_old_self_link(self):
+        with open(log_path(self.repo), "a", encoding="utf-8") as f:
+            for rel in ("relates_to", "is_a"):
+                f.write(json.dumps({"op": "link", "from": "term:order", "rel": rel, "to": "term:order",
+                                    "props": {}, "ts": "2026-01-01T00:00:00+00:00"}) + "\n")
+        code, out = validate_out(self.repo)
+        self.assertEqual(code, 1)
+        self.assertEqual(out["errors"], ["term:order -is_a-> term:order: an entity cannot link to itself",
+                                         "term:order -relates_to-> term:order: an entity cannot link to itself"])
+        self.assertEqual(len(self.repo.ok("get", "--id", "term:order")["out"]), 2)
+
+    def test_merge_skips_self_loop_it_would_create(self):
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Concept", "props": {"name": "Purchase", "definition": "A request to buy"}},
+            {"op": "link", "from": "term:purchase", "rel": "relates_to", "to": "term:order"}))
+        r = self.repo.ok("merge", "--from", "term:purchase", "--into", "term:order")["results"][0]
+        self.assertEqual(r["edges_skipped"], 1)
+        self.assertTrue(self.repo.ok("validate")["valid"])
+
+
+class ReviewedCommitTests(SeededFixture, unittest.TestCase):
+    def test_template_describes_reviewed_commit(self):
+        props = json.loads(TEMPLATE.read_text())["types"]["Area"]["properties"]
+        self.assertEqual(props["reviewed_commit"]["type"], "string")
+        self.assertIn("commit id", props["reviewed_commit"]["description"])
+
+    def test_upgrade_schema_offers_reviewed_commit(self):
+        edit_schema(self.repo, lambda s: s["types"]["Area"]["properties"].pop("reviewed_commit"))
+        self.repo.fails("update", "--id", "area:checkout", "--set", '{"reviewed_commit":"1d94dd4"}')
+        self.assertEqual(self.repo.ok("upgrade-schema")["added"]["properties"], {"Area": ["reviewed_commit"]})
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertTrue(out["valid"])
+        self.repo.ok("update", "--id", "area:checkout", "--set", '{"reviewed_commit":"1d94dd4"}')
+
+    def test_summary_shows_the_review_parts_present(self):
+        line = "- `area:checkout` Checkout"
+        cases = [({"reviewed": "2026-12-05", "reviewed_commit": "1d94dd4c0ffee1234567890abcdef12345678901"},
+                  " (reviewed 2026-12-05 at 1d94dd4)"),
+                 ({"reviewed": "2026-12-05"}, " (reviewed 2026-12-05)"),
+                 ({"reviewed_commit": "1d94dd4"}, " (reviewed at 1d94dd4)"),
+                 ({}, "")]
+        for props, marker in cases:
+            with self.subTest(props=props):
+                self.repo.ok("update", "--id", "area:checkout", "--unset", "reviewed,reviewed_commit")
+                if props:
+                    self.repo.ok("update", "--id", "area:checkout", "--set", json.dumps(props))
+                text = self.repo.ok("summary")
+                self.assertIn(f"\n{line}{marker}\n", text)
+                self.assertIn("- `cap:place-order` Place order: A customer buys what is in their cart\n", text)
+
+
+class ListedTermTests(SeededFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Concept", "props": {"name": "Customer", "definition": "A person who buys",
+                                                        "aliases": ["Buyer"], "avoid": ["client", "end user", "me"],
+                                                        "distinct_from": ["Account: the client's login"]}},
+            {"op": "add", "type": "Actor", "props": {"name": "Payment provider", "kind": "system",
+                                                      "summary": "Takes the money",
+                                                      "aliases": ["Stripe", "PP"], "goals": ["Stripe settles"]}}))
+
+    def avoided(self):
+        return [w for w in self.repo.ok("validate")["warnings"] if "lists in avoid" in w]
+
+    def outside(self):
+        return [w for w in self.repo.ok("validate")["warnings"] if "an alias of actor:" in w]
+
+    def set_definition(self, text):
+        return self.repo.ok("update", "--id", "term:order", "--set", json.dumps({"definition": text}))
+
+    def test_quiet_on_lists_short_terms_and_own_goals(self):
+        # avoid, distinct_from and aliases are not searched; "me" and "PP" are too short;
+        # an Actor's own goals may name it by product.
+        self.assertEqual((self.avoided(), self.outside()), ([], []))
+
+    def test_avoided_word_warns_whole_word_case_insensitive(self):
+        self.set_definition("What a Client asks for, as an END\nUSER sees it")
+        self.assertEqual(self.avoided(), [
+            "term:order: 'definition' uses 'client', which term:customer lists in avoid (a banned synonym); "
+            "use term:customer's name or an alias (if the word is right here, add it to text_lint_allow)",
+            "term:order: 'definition' uses 'end user', which term:customer lists in avoid (a banned synonym); "
+            "use term:customer's name or an alias (if the word is right here, add it to text_lint_allow)"])
+
+    def test_avoided_word_quiet_on_partial_words(self):
+        self.set_definition("Clientele and subclients, an end username, a theme")
+        self.assertEqual(self.avoided(), [])
+
+    def test_avoided_word_in_any_entity_text(self):
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"Client pays once","statement":"x"}')
+        self.repo.ok("update", "--id", "term:customer", "--set", '{"definition":"Not a client"}')
+        w = self.avoided()
+        self.assertEqual([x.split(" uses ")[0] for x in w],
+                         ["rule:client-pays-once: 'name'", "term:customer: 'definition'"])
+
+    def test_outside_name_warns_in_other_entities_and_own_name_or_summary(self):
+        self.set_definition("Paid through stripe")
+        self.repo.ok("update", "--id", "actor:payment-provider", "--set", '{"summary":"Stripe takes money"}')
+        self.assertEqual(self.outside(), [
+            "actor:payment-provider: 'summary' names 'Stripe', an alias of actor:payment-provider; name an outside "
+            "system by its role, and keep product or vendor names in the Actor's aliases (if it is an approved "
+            "domain term, add it to text_lint_allow)",
+            "term:order: 'definition' names 'Stripe', an alias of actor:payment-provider; name an outside "
+            "system by its role, and keep product or vendor names in the Actor's aliases (if it is an approved "
+            "domain term, add it to text_lint_allow)"])
+
+    def test_outside_name_quiet_on_partial_words_and_term_lists(self):
+        self.set_definition("Pinstripes on Striped paper")
+        self.repo.ok("update", "--id", "term:customer", "--set",
+                     '{"aliases":["Buyer","Stripe customer"],"distinct_from":["Stripe: the provider"]}')
+        self.assertEqual(self.outside(), [])
+
+    def test_quiet_on_enum_values_and_role_word_aliases(self):
+        # "system" is an Actor kind (an enum value), not free text; "Provider" is a word of the
+        # Actor's own name, so it names the role, not a product.
+        self.repo.ok("update", "--id", "term:customer", "--set", '{"avoid":["client","system"]}')
+        self.repo.ok("update", "--id", "actor:payment-provider", "--set", '{"aliases":["Stripe","Provider"]}')
+        self.set_definition("Sent to the provider")
+        self.assertEqual((self.avoided(), self.outside()), ([], []))
+
+    def test_text_lint_allow_suppresses_both(self):
+        self.set_definition("A client pays with Stripe")
+        self.assertEqual((len(self.avoided()), len(self.outside())), (1, 1))
+        edit_schema(self.repo, lambda s: s.__setitem__("text_lint_allow", ["CLIENT", "stripe"]))
+        self.assertEqual((self.avoided(), self.outside()), ([], []))
+
+    def test_write_returns_only_introduced_warnings(self):
+        out = self.set_definition("A client pays")
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("uses 'client'", out["warnings"][0])
+        out = self.repo.ok("add", "--type", "Event", "--props", '{"name":"Stripe paid"}')
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("evt:stripe-paid: 'name' names 'Stripe'", out["warnings"][0])
+        out = self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Event", "props": {"name": "Refunded", "summary": "Money went back"}}))
+        self.assertEqual(out["warnings"], [])
+        self.assertEqual((len(self.avoided()), len(self.outside())), (1, 1))
 
 
 class PerformanceTests(RepoFixture, unittest.TestCase):

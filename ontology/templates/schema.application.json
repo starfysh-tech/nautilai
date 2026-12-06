@@ -16,11 +16,12 @@
         "name": {"type": "string"},
         "responsibility": {"type": "string"},
         "summary": {"type": "string"},
-        "reviewed": {"type": "string", "description": "When this area was last reviewed against the code, as a date (YYYY-MM-DD)"}
+        "reviewed": {"type": "string", "description": "When this area was last reviewed against the code, as a date (YYYY-MM-DD)"},
+        "reviewed_commit": {"type": "string", "description": "The code revision this area was last checked against (a commit id), set together with reviewed"}
       }
     },
     "Actor": {
-      "description": "Who or what acts on the system or is acted on by it: a person's role, an outside system named by its role (e.g. Payment provider, not a vendor), or the passage of time",
+      "description": "Who or what acts on the system or is acted on by it: a person's role, an outside system named by its role (e.g. Payment provider, not a vendor), the product itself acting with no one asking (e.g. at launch or on an empty list), or the passage of time",
       "prefix": "actor",
       "required": ["name", "kind"],
       "additional_properties": false,
@@ -28,6 +29,7 @@
         "name": {"type": "string"},
         "kind": {"enum": ["person", "system", "time"]},
         "summary": {"type": "string"},
+        "aliases": {"type": "array", "description": "Other names users know this by, such as a product or vendor name"},
         "goals": {"type": "array"}
       }
     },
@@ -39,8 +41,7 @@
       "properties": {
         "name": {"type": "string"},
         "summary": {"type": "string"},
-        "inputs": {"type": "array"},
-        "outcomes": {"type": "array"}
+        "availability": {"enum": ["available", "stubbed", "built_not_reachable", "planned"], "description": "Whether an actor can use this today: available; stubbed (an actor can start it, but the outcome is placeholder or empty); built_not_reachable (the behavior exists but nothing in the product reaches it); planned (intended, not built)"}
       }
     },
     "Concept": {
@@ -88,10 +89,7 @@
       "properties": {
         "name": {"type": "string"},
         "statement": {"type": "string"},
-        "severity": {"enum": ["must", "should"]},
-        "rationale": {"type": "string"},
-        "basis": {"enum": ["confirmed_in_code", "stated_by_owner"], "description": "Where the rule comes from: read in the code, or stated by the owner"},
-        "reviewed": {"type": "string", "description": "When this rule was last reviewed against the code, as a date (YYYY-MM-DD)"}
+        "rationale": {"type": "string"}
       }
     },
     "Decision": {
