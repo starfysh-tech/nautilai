@@ -22,7 +22,7 @@ Expect the schema and the wizard's steps to change.
 | Command | What it does |
 |---|---|
 | `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions and the core Concept names, survey the repo for a skeleton map, account for every entry point, and set each capability's availability from a traced path, revise a question when the code shows a better one, approve the seed, check that the map answers each question and record the expected answer after confirming each clause in the code, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
-| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, report a test for each Rule (or "no test found"), and mark each area reviewed |
+| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed_commit` or `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, report a test for each Rule (or "no test found"), and mark each area reviewed |
 | `/ontology <question>` | Answer from the map, e.g. "how does checkout work", "who can refund an order", "what depends on billing" |
 
 The skill also loads on its own when a coding task starts in a repo that has a
@@ -47,31 +47,35 @@ X", "where is X handled", "how does X work".
   a screen, a route, or a command? If not, it is `built_not_reachable` (the code exists)
   or `planned` (not built). If so, does it produce its real outcome? Then it is
   `available`; if the outcome is a placeholder, a fake, or empty, it is `stubbed`. A
-  placeholder sign-in you can press is `stubbed`, and so is a visible settings switch
-  that changes nothing; a service nothing constructs is `built_not_reachable`. The `summary` command marks each Capability that is not
+  "Pay by invoice" button that confirms an order without recording a payment is
+  `stubbed`, and so is a visible option that changes nothing; a service nothing constructs is `built_not_reachable`. The `summary` command marks each Capability that is not
   `available` with `[stubbed]`, `[built, not reachable]`, or `[planned]`; the marker is
   never written into a Capability's own `summary` text. The map never describes a real
   outcome an actor does not get today, and an expected answer names a stubbed outcome for
-  what it is. Refresh re-checks availability in each area it reviews.
+  what it is. Refresh re-checks availability in each area it reviews. A case that fits
+  no value cleanly (behind a feature flag, only in development builds, dependent on a
+  user setting, outdated, half-finished) is the user's call: the agent presents the
+  options with their tradeoffs, recommends one, and states the condition in the
+  Capability's `summary`.
 - **Every entry point is accounted for.** The survey lists the product's entry points:
   menus and their commands, screens and their buttons, settings switches, command-line
   commands, routes, and launch, scheduled and empty-state work. Each one maps to a
   Capability with its availability, or the report dismisses it with a reason. A
   reachable command stays in the map even when no question needs it, if an agent could
-  mistake it for something destructive or for another capability, such as a "Reset
-  Fixtures" command that resets sample data and could pass for wiping contacts. With
+  mistake it for something destructive or for another capability, such as a "Rebuild
+  index" admin command that could pass for deleting the catalog. With
   more than three candidate areas and a subagent tool, read-only subagents survey the
   areas in parallel; otherwise the wizard surveys them one at a time and says so in the
   report.
 - **Behavior no one asks for.** The survey looks at what happens at launch, on a
-  schedule, and on an empty state, such as seeding sample data, cleanup, migrations, or
-  a background refresh. Each one is a Capability that an Actor of kind `time` or
+  schedule, and on an empty state, such as restoring a starter catalog, releasing expired
+  holds, migrations, or a nightly refresh. Each one is a Capability that an Actor of kind `time` or
   `system` uses, with its availability, and an expected answer about deletion or
-  persistence accounts for it: an app that seeds sample contacts again whenever the list
-  is empty does not delete them for good.
+  persistence accounts for it: a shop that restores its starter catalog whenever the
+  catalog is empty does not delete those products for good.
 - **Competency questions.** The wizard first drafts 5–10 questions the map must answer
   for an agent in this repo, such as "Who can refund an order?" or "What data never
-  leaves the phone?". Questions about step order, timing, UI, or settings are left out.
+  leaves the device?". Questions about step order, timing, UI, or settings are left out.
   You accept or edit them, and they are saved in `schema.json` as
   `competency_questions`, each with the `answered_by` ids that answer it, an `expected`
   answer of one to three sentences, and a `status` (`answered` or `out_of_scope`).
@@ -107,20 +111,21 @@ X", "where is X handled", "how does X work".
   Capabilities with no area, Rules that constrain nothing, Concepts, Capabilities,
   or Rules that serve no question (an entry in an area that an answering Rule
   constrains counts as served, as `rules --id` walks areas), a term that names two entries (Concepts, or Actors
-  through their `aliases`) or names one and is in a Concept's `avoid`, and free text that looks like code (a file name, a path, `::`, a
-  call, a camelCase identifier, a URL). Until the wizard fills `answered_by`, a dry
+  through their `aliases`) or names one and is in a Concept's `avoid`, a word from a Concept's `avoid` used in any entry's text, an Actor's alias (a vendor or
+  product name) used in other text, and free text that looks like code (a file name, a
+  path, `::`, a call, a camelCase identifier, a URL). Until the wizard fills `answered_by`, a dry
   run warns that coverage is unchecked "(expected before questions are answered)";
   that warning is expected. A genuine domain term, such as a product name
   kept as an approved vocabulary exception, can be listed in `text_lint_allow` in
   `schema.json` to silence that warning.
 - **Rules are scoped promises.** A Rule is a business promise the system can break, such
-  as "the owner never pays for a failed setup"; how and when a charge is settled stays in
+  as "a customer is never charged for an order that does not ship"; how and when a charge is settled stays in
   the code. A Rule names a mistake that would still compile and pass type checks: if no
   believable change to the system could break it, it is a fact or a physical limit and
   goes in a Concept's definition instead. A Rule says where it holds when that is not
-  everywhere ("on this phone"), and an identity Rule says how the thing is recognised.
+  everywhere ("at the same branch"), and an identity Rule says how the thing is recognised.
   Every Rule in the map is a promise the code keeps today, as of its area's `reviewed`
-  date. An intent you state that the code breaks is a known bug: the report lists it,
+  date and `reviewed_commit`. An intent you state that the code breaks is a known bug: the report lists it,
   and the map leaves it out. `rules --id X` lists the Rules on X, on the concepts X
   changes or reads, on X's area and its ancestors, on X's `is_a` ancestors, and, when X
   is a Concept, on the Capabilities that change or read it and on those Capabilities' areas, each with its id, statement
@@ -165,7 +170,7 @@ X", "where is X handled", "how does X work".
   `neighbors` shows them. An outside system is an Actor named by its role, and the
   product name users know it by goes in the Actor's `aliases`; the report lists each
   one with the vocabulary exceptions. Processes carry no step list; step flows stay in the code. An Area carries a
-  `reviewed` date. Nothing in
+  `reviewed` date and a `reviewed_commit`, the code revision it was checked against. Nothing in
   the graph points at code: no file paths, languages, frameworks, vendors, tables, or
   endpoints. Each type rejects properties it does not define, and the engine refuses a
   `sources` field. The `empty` template starts with no types. Either way, `schema.json`
@@ -196,7 +201,7 @@ X", "where is X handled", "how does X work".
   open. The wizard uses `merge` for duplicates found across parallel surveys.
 - **No drift detection.** Because the map has no links to code, the engine cannot tell
   when code changes. `/ontology refresh` has the agent read the commits since each
-  area's `reviewed` date, decide which areas' behavior they touched, and review those
+  area's `reviewed_commit` (or, without one, since its `reviewed` date), decide which areas' behavior they touched, and review those
   areas against the code.
 - **What the agent may change.** It adds behavior it confirmed in code and corrects
   entities the code contradicts in the area it touched, then lists those writes. It asks

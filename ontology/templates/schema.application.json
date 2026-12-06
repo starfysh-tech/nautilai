@@ -16,7 +16,8 @@
         "name": {"type": "string"},
         "responsibility": {"type": "string"},
         "summary": {"type": "string"},
-        "reviewed": {"type": "string", "description": "When this area was last reviewed against the code, as a date (YYYY-MM-DD)"}
+        "reviewed": {"type": "string", "description": "When this area was last reviewed against the code, as a date (YYYY-MM-DD)"},
+        "reviewed_commit": {"type": "string", "description": "The code revision this area was last checked against (a commit id), set together with reviewed"}
       }
     },
     "Actor": {

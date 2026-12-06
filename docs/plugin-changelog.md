@@ -14,6 +14,26 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-12-06
+
+- **ontology**: a refresh test on a map built from older code showed the drift check
+  could not be trusted. The area's `reviewed` date recorded when the map was written, not
+  which code it checked, and git reads a bare `--since` date as that day at the current
+  time, so the instructed command returned nothing. The agent caught the drift only
+  because the code contradicted the map. Each Area now carries the `reviewed_commit` it
+  was checked against, and refresh diffs from that commit, falling back to the date.
+- **ontology**: two clean runs used banned synonyms and vendor names in the map's own
+  text, and only a hand re-read caught one of them. `validate` now warns in code when a
+  Concept's `avoid` word or an Actor's vendor alias appears in other text.
+- **ontology**: features behind a flag, only in development builds, dependent on a user
+  setting, or outdated fit none of the `availability` values, and two runs each picked
+  one silently. These are now the user's call, presented with the tradeoff of each
+  option. Guidance also asks what a removing or combining capability keeps and drops,
+  after both runs missed data a merge discarded and an export left out. The examples
+  that had come from the two test apps are replaced with generic ones, so a run on
+  those apps no longer tests memorised answers.
+  ([refresh](../ontology/skills/ontology/workflows/refresh.md))
+
 ## 2026-12-05
 
 - **ontology**: a flat budget of 20–40 entries does not scale to a larger codebase. The skeleton

@@ -11,7 +11,8 @@ Run `ontology.py validate`.
 - Valid → step 2. Keep the `warnings` (open questions, answered questions with no
   `expected` answer, Capabilities with no `part_of`, Rules that constrain nothing,
   entries that serve no question, a term that names two entries or names one and is in
-  a Concept's `avoid`, free text that looks like code) for step 3.
+  a Concept's `avoid`, free text that looks like code, uses an `avoid` word or uses an
+  Actor's alias) for step 3.
 - An `answered_by` id that does not exist comes from a hand edit, or from a crash
   between the graph write and the schema write, since `rename`, `merge` and `remove`
   keep questions in step. Point the question at the right
@@ -34,18 +35,26 @@ adds: it can extend an existing enum with new template values, reported under
 `added.enum_values`, but it never removes or changes an existing definition, and it never
 touches the competency questions or `text_lint_allow`. If it added `availability` to
 Capability, or added new `availability` values such as `stubbed`, add every area to the
-review list in step 3, so each Capability gets its `availability` set or re-checked.
+review list in step 3, so each Capability gets its `availability` set or re-checked. If
+it added `reviewed_commit` to Area, add every area to the review list too, so each one
+gets a commit to anchor the next refresh.
 
 ## 3. Choose what to review
 
 The map holds no links to code, so you decide what to re-check by reading the code.
 
 - If the user named an area or capability, review that.
-- Otherwise use each Area's `reviewed` date as its drift anchor. For each area, read the
-  commits since that date (`git log --since=<reviewed> --stat`) and work out whether
-  they touched its behavior. Areas with no `reviewed` date are always candidates.
-  Without git, ask the user what changed. Do not use the log's timestamps for this:
-  they say when the map was written, not when an area was checked.
+- Otherwise anchor each area on its last review. When the Area has a `reviewed_commit`,
+  read `git log --stat <reviewed_commit>..HEAD` and work out whether those commits
+  touched its behavior.
+- When that commit is missing from the history (a shallow clone, a rewritten branch), or
+  the Area has no `reviewed_commit`, fall back to its date:
+  `git log --since="<reviewed> 00:00" --stat`. Say in the report which areas were
+  anchored on a date.
+- Areas with no `reviewed` date are always candidates. When most areas' code changed,
+  review every area. Without git, ask the user what changed.
+- Do not use the timestamps in `graph.jsonl` for this: they say when the map was
+  written, not when an area was checked.
 - Add the gaps `validate` and `summary` show: the areas an `[open]` question is about,
   a Capability with no `part_of`, a Rule that constrains nothing, or an entry whose text
   looks like code or whose name collides with another Concept's.
@@ -59,8 +68,10 @@ serves it and compare what the code does with what the map says. Re-check the
 `availability` of each Capability in the area with the two questions in `SKILL.md`: can
 an actor start it from an entry point, and does it then produce its real outcome? Look
 for behavior no one asks for, such as work at launch, on a schedule or on an empty
-state, as setup step 6 describes. A visible switch or option that an actor can change
-but that changes nothing is `stubbed`.
+state, as setup step 6 describes. A visible option that an actor can change but that
+changes nothing is `stubbed`. When a Capability does not fit the four values cleanly,
+such as one behind a feature flag, ask the user as `SKILL.md` describes under "What
+belongs in it".
 
 Check the area's seams: each `depends_on` link from the area still matches another area
 or outside system the area cannot work without, and no such dependency is missing.
@@ -77,11 +88,14 @@ an agent could mistake it for something destructive or for another Capability.
 | Map matches the code | Nothing |
 | Entity wrong in a detail | Collect an `update` |
 | Capability whose `availability` changed between any of `available`, `stubbed`, `built_not_reachable` and `planned`: an actor can now reach it, nothing reaches it any more, or a stubbed outcome became real (`available`) | Trace it from an entry point (an app launch, a screen, a route, a command) and collect an `update` to the new value. Reword any summary, Rule or `expected` answer that describes a real outcome the actor does not get today, or that still calls a now-real outcome a placeholder |
+| Capability that does not fit the four `availability` values cleanly: behind a feature flag, only in development or test builds, dependent on a user setting or a device capability, outdated or superseded, half-finished | Present the options and the tradeoff of each, recommend one, and collect an `update` with the user's choice. State the condition in its `summary`, and list the call in the report |
+| Capability that removes, replaces or combines things without saying what is kept, what moves to another entry, and what is discarded | Collect an `update` that says so. When another Capability's output loses information that this one later deletes, say so in the Rule or summary that covers the deletion |
 | Capability `summary` text that carries a marker such as `[stubbed]` | Collect an `update` that removes it; the `summary` command adds the marker |
 | Behavior at launch, on a schedule or on an empty state with no entity | Collect an `add` of a Capability that an Actor of kind `time` or `system` uses, with its `availability` and links |
 | Concept state the code no longer enters, or never entered | Collect an `update` that drops it from `states`, and list it in the report |
 | Behavior in code with no entity | Collect an `add` and its links, in domain terms |
 | Area that now depends on another area or outside system, or no longer does | Collect a `link` or an `unlink` of `depends_on` from the Area |
+| Capability-level `depends_on` that duplicates or replaces an Area-level seam | Collect a `link` of `depends_on` at the Area, if it is missing, and an `unlink` at the Capability |
 | Area with no `reviewed` date and no Capabilities, left unseeded by setup | Survey it with setup step 6's rules and its per-area budget, after the user's OK |
 | Entry point that maps to no Capability | Collect an `add` of the Capability it serves, or dismiss it with a reason for the report |
 | Entity whose behavior is gone | Ask the user before removing it |
@@ -89,11 +103,13 @@ an agent could mistake it for something destructive or for another Capability.
 | Entity with a wrong or unclear id | Collect a `rename`; it repoints every relation |
 | Two entities of one type for the same behavior | Ask the user, then collect a `merge` into the clearer one. Move any better text from the duplicate across with an `update` first; if `merge` refuses, resolve each conflict it names. Use `"force": true` only after showing the user what it would drop |
 | Entry that serves no question | Ask the user whether a question is missing or the entry should go |
-| Rule that claims more than the code delivers | Show the Rule and the code; propose a narrower scope ("on this phone", "for the same account") and ask |
+| Rule that claims more than the code delivers | Show the Rule and the code; propose a narrower scope ("at the same branch", "for the same account") and ask |
 | Rule that states a physical or outside limit the system cannot break, or a fact no believable change to the system could break | Ask the user, then move it into the definition of the Concept it limits and remove the Rule |
 | Promise in the repo's product docs that the code does not keep | List it in the report as a candidate for the user to confirm; do not add it to the map |
 | Outside system named by its product | Collect a `rename` and an `update` that name the Actor by its role and move the product name to its `aliases`; list it with the vocabulary exceptions in the report |
 | Text that `validate` flags as code-like | Collect an `update` that rewords it in domain terms. If the word is a genuine domain term, such as a product name users say, ask the user whether to add it to `text_lint_allow` in `schema.json` |
+| Free text that uses a word from a Concept's `avoid` | Collect an `update` that rewords it with the Concept's name. If the word is a genuine term here, ask the user whether to add it to `text_lint_allow` |
+| A vendor or product name, kept in an Actor's `aliases`, that appears in another entry's text or in the Actor's own name or summary | Collect an `update` that refers to the Actor by its role and keeps the name only in its `aliases`. If the name is a genuine domain term, ask the user whether to add it to `text_lint_allow` |
 | A term that names two Concepts, or names one and is in another's `avoid` | Ask the user which Concept keeps the word; collect `update`s that move it to the other's `avoid` or `distinct_from`, or a `merge` if both are the same thing |
 | Question whose map answer no longer matches its `expected` answer | Decide in the code whether the map is wrong or the behavior changed (see step 5) |
 
@@ -101,11 +117,16 @@ A code change that leaves behavior alone needs no write. Never add code details 
 updating, and leave out what is better found in the code: step flows, timing, UI,
 prices and configuration values. Merges and removals always need the user's OK. Any
 change to a Rule or Decision also needs the user's OK; batch those into one approval.
-An Area's `reviewed` date, and renames and updates of other types, need no OK.
+An Area's `reviewed` and `reviewed_commit`, and renames and updates of other types,
+need no OK.
 
 When you finish an area, collect an `update` that sets the area's `reviewed` date to
-today (`{"op":"update","id":"<area>","set":{"reviewed":"YYYY-MM-DD"}}`), even if nothing
-else changed. That date also dates every Rule in the area: each one held then.
+today and its `reviewed_commit` to the current commit from `git rev-parse HEAD`, even if
+nothing else changed
+(`{"op":"update","id":"<area>","set":{"reviewed":"YYYY-MM-DD","reviewed_commit":"<commit>"}}`).
+Without git, set only `reviewed`. If the working tree has uncommitted changes in the
+area's code, say so in the report: the commit does not include them. The review also dates every Rule in the area: each one
+held then.
 
 For each Rule in the area, look for a test that would fail if the Rule broke.
 Note it with `file:line` for the report, or note "no test found". A test that only
@@ -141,7 +162,7 @@ Verify every new or changed `expected` answer as setup step 8 does: confirm each
 in the code, check the edge behavior the question touches (undo or revert, cancellation
 or stop, failure partway through, repeats and duplicates, empty input), and list the
 `file:line` per clause in the report. An answer about deletion or persistence accounts
-for behavior no one asks for, such as seeding at launch. If the code's edge behavior is a
+for behavior no one asks for, such as a starter catalog restored at launch. If the code's edge behavior is a
 bug against the intent, write the actual behavior and list the gap in the report.
 
 Where the entries that answer a question moved, propose the new ids with
@@ -162,12 +183,13 @@ the original timestamps and the 5 newest backups.
 ## 7. Report
 
 Report what was added, updated, renamed, merged, and removed, which Capabilities changed
-`availability`, which questions' answers no longer matched their `expected` answer and
+`availability` and each `availability` call the user made with the choice, which questions' answers no longer matched their `expected` answer and
 whether the map or the behavior had changed, the `file:line` per clause of each new or
 changed `expected` answer and any edge-behavior gap, the clauses added to entries or
 `answered_by` so the map states each answer, the entry points dismissed with their
 reasons, the questions revised with their evidence, the product-doc promises and
 never-entered states left for the user to confirm, the test for each Rule in the reviewed areas (with `file:line`, or
-"no test found"), which areas were marked reviewed, which areas were left unreviewed, and the
+"no test found"), which areas were marked reviewed, which areas were anchored on a date instead of a
+commit, which areas were left unreviewed, and the
 questions and warnings still open.
 Lead with the changes. Omit categories with nothing in them.

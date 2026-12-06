@@ -69,8 +69,8 @@ then draft 5–10 questions the map must answer for an agent working in this rep
 them in the domain's words, for example:
 
 - "Who can refund an order?"
-- "What data never leaves the phone?"
-- "What states does a device pass through, and what moves it between them?"
+- "What data never leaves the device?"
+- "What states does an order pass through, and what moves it between them?"
 
 The map holds stable domain behavior: who, what, which things, which promises. Leave out
 questions that are really about step order, timing, UI, prices, or configuration values.
@@ -105,7 +105,7 @@ Draft the core Concepts from the same skim, about 5–15 of them, each with:
 
 Put a word in `avoid` only when it means the same thing, and in `distinct_from` only when
 it means something different. One word never names two Concepts. A format or file-type
-name, such as CSV or vCard, is not an alias of a Concept. Leave it out, or name it in the
+name, such as CSV or PDF, is not an alias of a Concept. Leave it out, or name it in the
 definition when users choose between formats. A vendor or protocol term the repo's own
 glossary uses is a vocabulary exception; keep it only as the step 6 guidance below
 allows, and note it for the report. An outside system's product name goes in the
@@ -158,8 +158,8 @@ Account for each entry point in the review. It maps to a Capability, with its
 `availability`, or the report dismisses it with a reason. Several entry points can serve
 one Capability. Keep a reachable command even when no question needs it, if an agent
 could mistake it for something destructive or for another Capability. For example, a
-"Reset Fixtures" menu command that an agent could take for wiping the contacts gets its
-own Capability that says what it resets. The list itself is for the review and the
+"Rebuild index" admin command that an agent could take for deleting the catalog gets its
+own Capability that says what it rebuilds. The list itself is for the review and the
 report; record only the Capabilities, in domain terms.
 
 **Set each Capability's `availability` from a traced path.** The map records what the
@@ -172,10 +172,15 @@ with two questions:
    that nothing in the product constructs is `built_not_reachable`.
 2. If an actor can start it, does it produce its real outcome? If it does, set
    `available`. If the outcome is a placeholder, a fake or empty, set `stubbed`. A
-   placeholder sign-in that an actor can press, and that stores a fake account, is
-   `stubbed`. So is a sync an actor can start that records an empty run because no
-   service is attached. So is a visible settings switch that an actor can turn on and
-   off but that changes nothing: it is reachable, so it is not `built_not_reachable`.
+   "Pay by invoice" button that an actor can press, and that confirms the order without
+   recording any payment, is `stubbed`. So is a stock import an actor can start that
+   records an empty run because no supplier feed is attached. So is a visible "Email me
+   a receipt" option that an actor can turn on and off but that sends nothing: it is
+   reachable, so it is not `built_not_reachable`.
+
+When a Capability does not fit the four values cleanly, such as one behind a feature
+flag or present only in development builds, ask the user as `SKILL.md` describes under
+"What belongs in it", and state the chosen condition in its `summary`.
 
 A recorded choice that the code never applies is not `available` either. Never describe
 the real outcome of a Capability that is not `available` as something the actor gets
@@ -184,10 +189,10 @@ today. Describe a stubbed outcome as what it is. Never write a marker such as
 path you traced, or the break in it, for the review.
 
 **Look for behavior no one asks for.** Check what happens at launch, on a schedule,
-and when a list or store is empty: seeding sample data, cleanup, migrations, a
-background refresh. Such behavior can undo what an actor did. For example, an app that
-inserts sample contacts at every launch when the list is empty brings deleted contacts
-back. Record each one as a Capability that an Actor of kind `time` (for a schedule) or
+and when a list or store is empty: restoring a starter catalog, releasing expired holds,
+migrations, a nightly refresh. Such behavior can undo what an actor did. For example, a
+shop that restores its starter catalog at every launch when the catalog is empty brings
+deleted products back. Record each one as a Capability that an Actor of kind `time` (for a schedule) or
 `system` (for start-up or empty-state work) uses, and set its `availability` with the
 same two questions.
 
@@ -198,8 +203,8 @@ do not put it in the map.
 
 **Rules and Decisions are business-level.** Record what the business or the owner would
 state as a promise or policy: who is entitled to what, what data never leaves the
-device, who pays and when, when the owner is owed something, what they never lose. "The
-owner never pays for a failed setup" belongs. Leave out how the app keeps the promise:
+device, who pays and when, when the owner is owed something, what they never lose. "A
+customer is never charged for an order that does not ship" belongs. Leave out how the app keeps the promise:
 step order, retries, waits, timeouts, time windows, when a screen appears, when a charge
 is settled, or how a ledger records it. Those are implementation, even when they sound
 like behavior.
@@ -208,17 +213,18 @@ like behavior.
 A Rule names a mistake that would still compile and pass type checks. If you cannot
 describe a believable change to the system that breaks it, it is not a Rule: a fact
 about a thing goes in its Concept's definition. A physical or outside constraint the
-system cannot break, such as "the device only joins 2.4 GHz networks", also goes in the
-definition of the Concept it limits.
+system cannot break, such as "the carrier does not deliver to post office boxes", also
+goes in the definition of the Concept it limits.
 
 **Scope every promise.** A Rule that does not hold everywhere says where it holds, for
-example "on this phone" or "for the same account". Claiming more than the code delivers
-is an error. "The same hardware is never charged twice" was wrong because the code
-checked only the list stored on one phone; the true Rule says "on this phone".
+example "at the same branch" or "for the same account". Claiming more than the code
+delivers is an error. "A member borrows at most five books" was wrong because each
+branch counted only its own loans; the true Rule says "at the same branch".
 
 **Identity rules keep the "how".** A Rule about identity says how the thing is
-recognised, in domain terms: "a device is recognised by its hardware identity, even when
-its name changes". A Rule that says only "a device is recognised" answers nothing.
+recognised, in domain terms: "a patient is recognised by date of birth and insurance
+number, even when their name changes". A Rule that says only "a patient is recognised"
+answers nothing.
 
 **Use the agreed vocabulary.** Name every Concept, and every mention of one in a summary
 or statement, with the names agreed in step 5. Never use a word from a Concept's `avoid`.
@@ -230,8 +236,8 @@ Concepts the areas share. Each one should help answer a competency question. If 
 candidate answers none, leave it out. When the survey finds more areas than the
 questions are about, record every Area with its `responsibility` and its seams (below),
 but seed Capabilities, Concepts and Rules only in the areas the questions are about.
-Leave each unseeded Area without a `reviewed` date, so refresh treats it as unreviewed,
-and offer it in the report one area at a time. The one
+Leave each unseeded Area unreviewed, as below, and offer it in the report one area at a
+time. The one
 exception is a reachable command kept under the entry-point check above. `validate` may
 warn that it serves no question; keep it, and give the reason in the report.
 
@@ -247,21 +253,29 @@ Processes, events, and decisions are not part of the skeleton. If a question see
 need a step flow, rewrite the question or mark it out of scope in step 8; do not add
 processes to answer it. The report in step 10 offers to add them one area at a time.
 
-Give every Area a `reviewed` date of today (`"reviewed": "YYYY-MM-DD"`), since setup is
-its first review.
+Give each seeded Area a `reviewed` date of today and, in a git repo, a `reviewed_commit`
+of the current commit from `git rev-parse HEAD`, since setup is its first review
+(`"reviewed": "YYYY-MM-DD", "reviewed_commit": "<commit>"`). Give an unseeded Area
+neither, so refresh treats it as unreviewed. If the working tree has uncommitted changes,
+say so in the report: the commit does not include them.
 
 **Modeling guidance:**
 
 - Model the domain things themselves, not only information about them. If the app
-  manages a device, the device is a Concept with its lifecycle `states`, not just its
-  settings or its status report.
+  manages appointments, the appointment is a Concept with its lifecycle `states`, not
+  just its time slot or its reminder.
 - Record only the states the code can enter. Find where the code sets each state. A
   state the code declares but never enters stays out of `states`; note it for the
   report.
 - Prefer fewer, broader entries over a list of every screen or route: a capability is an
   outcome an actor cares about, and several entry points can serve one capability.
-- A side effect or a policy is not a Capability. "One credit is used per setup" is a
-  Rule that constrains a capability.
+- A side effect or a policy is not a Capability. "A customer earns one loyalty point per
+  order" is a Rule that constrains a capability.
+- A Capability that removes, replaces or combines things says what is kept, what moves
+  to another entry, and what is discarded. When one Capability's output loses
+  information that another later deletes, say so in the Rule or summary that covers the
+  deletion. For example, an export that leaves out order notes, followed by deleting the
+  exported orders, loses those notes.
 - Do not create a Capability and a Process with the same name.
 - A screen or other UI element is not a Concept. Record the domain thing it shows.
 - An actor is a role or an outside system that wants something or acts. A timer or
@@ -269,19 +283,19 @@ its first review.
   timers the code runs. Neither is a network or other infrastructure the user only
   uses, unless it acts on the system.
 - Keep a real-world thing and the system's record of it as separate Concepts when
-  their lifecycles differ, for example a physical device and the owner's saved entry for
-  it. Link them with a typed relation. Never give one Concept states from both.
+  their lifecycles differ, for example a physical copy of a book and the library's
+  catalog record for it. Link them with a typed relation. Never give one Concept states from both.
 - A Concept's definition says what the thing is. It must not hide a rule, a price, or a
   matching procedure. Put a promise in a Rule, and leave prices and procedures out. A
   physical or outside limit on the thing does belong in its definition.
 - A Concept whose value is derived, such as a balance or a total, says in its
-  definition what it is derived from, in domain terms ("free credits plus purchased
-  credits minus credits used"). Link it to those Concepts with `derived_from`. Leave out
+  definition what it is derived from, in domain terms ("fines charged minus payments
+  received"). Link it to those Concepts with `derived_from`. Leave out
   exact numbers and prices.
-- When kinds of a thing are allowed different things, such as fully and partially
-  supported device models, model the kind as a Concept with `states` or as an `is_a`
-  hierarchy. Add one Rule for what each level permits. Leave the catalog of individual
-  members in the code.
+- When kinds of a thing are allowed different things, such as appointment types patients
+  may book online and ones only staff may book, model the kind as a Concept with `states`
+  or as an `is_a` hierarchy. Add one Rule for what each level permits. Leave the list of
+  which item is of which kind in the code.
 - Link concepts with a typed relation: `owns` (one concept holds or is responsible for
   another), `identified_by` (one concept is known by another), `derived_from` (one
   concept is computed from another), `is_a` (one concept is a kind of another). Use
@@ -300,8 +314,8 @@ its first review.
 - Give each Capability a `part_of` link to its Area, and each Rule a `constrains` link
   to what it applies to. `validate` warns when either is missing.
 - Record the seams. Link each Area with `depends_on` to every other Area and every
-  outside-system Actor it cannot work without, for example a setup area that depends on
-  the credits area and on the payment provider. Record a seam once, at the Area level,
+  outside-system Actor it cannot work without, for example a checkout area that depends
+  on the inventory area and on the payment provider. Record a seam once, at the Area level,
   even when several of its Capabilities cross it. These links tell an agent what a
   change in one area can break elsewhere.
 - If the repo's own glossary uses a vendor or protocol term and the user decides to keep
@@ -343,7 +357,7 @@ digits needs an explicit `"id"`. Relate what you found with the relations
 
 1. If subagents surveyed separate areas, combine their batches and look for the same
    behavior recorded twice under different names. Cross-area behavior (a Rule that both
-   a setup area and a payments area see) is the usual case; identical ids are only the
+   a checkout area and a payments area see) is the usual case; identical ids are only the
    easy ones. For each pair, append a `merge` op to the batch,
    `{"op":"merge","from":"<duplicate>","into":"<clearer entry>"}`, instead of editing
    ids and links by hand. List each merge in the review so
@@ -364,12 +378,16 @@ digits needs an explicit `"id"`. Relate what you found with the relations
    Check every Capability's `availability` yourself in the same way. Follow the traced
    path from an entry point to the behavior. Where the path breaks, set
    `built_not_reachable`. Where the path holds but the outcome is a placeholder, a fake
-   or empty, or a switch changes nothing, set `stubbed`. Reword any summary or Rule that
+   or empty, or an option changes nothing, set `stubbed`. Reword any summary or Rule that
    describes a real outcome the actor does not get today, and remove any marker written
    into a `summary`.
 
    Check the entry-point list. Each entry point maps to a Capability or carries a
    reason it was dismissed.
+
+   Check the seams. For each Capability, find every outside system it depends on and
+   every other area whose records it changes. Confirm that its Area has a `depends_on`
+   link to each one, and add any missing seam at the Area level.
 
    Check the vocabulary once more: each `avoid` word means its own Concept, and no
    format or file-type name sits in `aliases`.
@@ -393,8 +411,9 @@ digits needs an explicit `"id"`. Relate what you found with the relations
    when the review lists what it drops.
 
    Read the dry run's `warnings` too. A write, dry run or real, returns only the
-   warnings it introduces; run `validate` for the full list. Reword any text flagged as code-like, and fix any term reported as naming
-   two Concepts or as one Concept's name and another's `avoid`. Edit `seed.jsonl` and
+   warnings it introduces; run `validate` for the full list. Reword any text flagged as
+   code-like, or that uses an `avoid` word or an Actor's alias, and fix any term
+   reported as naming two Concepts or as one Concept's name and another's `avoid`. Edit `seed.jsonl` and
    dry-run again until the warnings left are ones you mean to keep.
 
    The dry run also warns that coverage is unchecked "(expected before questions are
@@ -445,7 +464,7 @@ Check that the map answers what it was built for.
    If the code's behavior on an edge is a bug against the intent, write the actual
    behavior in `expected` and list the gap in the report. When the answer mentions a
    Capability that is not `available`, say so in the answer, and describe a stubbed
-   outcome as what it is ("stores a placeholder account"). Record it with
+   outcome as what it is ("confirms the order without recording a payment"). Record it with
    `ontology.py questions update --n <N> --answered-by <id,id> --expected "<answer>"
    --status answered`. Refresh compares the map against this answer later.
 5. If a question's answer is better found in the code or config (a step flow, a timing,
@@ -495,6 +514,8 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
 - each Capability that is not `available`, marked `stubbed`, `built_not_reachable` or
   `planned`, with where the path from an entry point breaks or what placeholder outcome
   it gives
+- each Capability whose `availability` was the user's call because it did not fit the
+  four values cleanly, with the choice made
 - each Capability an Actor of kind `time` or `system` uses, with when it runs
 - the seams: each area's `depends_on` links, and each Area left unseeded, offered one
   area at a time
@@ -520,7 +541,7 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
 
 **Overlap with existing docs.** List where the map repeats the repo's existing glossary,
 domain, or rules documents, by document and section (for example, "`docs/glossary.md`,
-Devices: 6 concepts"). This is information for the user only. The map never links to
+Orders: 6 concepts"). This is information for the user only. The map never links to
 or imports those documents and must stand alone; change nothing in the graph or in the
 documents because of it.
 

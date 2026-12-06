@@ -47,7 +47,7 @@ they resolve through skills.sh, which indexes this public repo automatically.
 - [action-first](https://starfysh-tech.github.io/nautilai/plugins/action-first.html): Persistent output-style skill — reshapes every response around one doable-now action (lead with the step, number/cap multi-step work at 5, restate progress each turn, cut preamble/recap). User-invoked only, stays on until "stop action-first."
 - [worktree-lanes](https://starfysh-tech.github.io/nautilai/plugins/worktree-lanes.html): Runs several branches at once, each in its own git worktree with a per-lane env file, ports, linked deps, and route. A bundled engine (`scripts/lane`: `open`, `pr`, `resume`, `rm`, `ls`, `gc`) driven by a per-repo `.lanerc` recipe; modes host (default, shared DB), `--proxy` (shared DB + per-lane hostnames), `--isolated` (own DB/stack, only if the recipe declares support). `/worktree-lanes --setup` drafts the recipe; writing it is always a user stop, so with no user to answer it writes `.lanerc.draft`, reports `awaiting_setup`, and stops. `rm` refuses a lane with uncommitted changes unless `--force`.
 - [agent-board](https://starfysh-tech.github.io/nautilai/plugins/agent-board.html): Connects Claude Code to an Agent Board, a shared work board served over HTTP MCP (`${AGENT_BOARD_URL:-https://board.starfysh.net}/mcp`, token from `AGENT_BOARD_TOKEN`). Workers lease one card with `next`, report with `progress`, and end with `done`, `block` or `release`; coordinators and the owner `create`, `edit`, `cancel`, `answer` and `view`. The token decides the role and the tools shown. **Not ported to Hermes**: the plugin is an MCP server declaration plus one skill, and Hermes would need its own MCP configuration (see Notes).
-- [ontology](https://starfysh-tech.github.io/nautilai/plugins/ontology.html): Local-first, technology-agnostic map of how an application works (Area, Actor, Capability, Concept, Process, Event, Rule, Decision) in `<repo>/.ontology/`, which coding agents query before reading code. The graph holds stable domain behavior only, never code, and leaves out what the code and config say better (step flows, timing, UI, prices, settings). A stdlib engine (`scripts/ontology.py`) checks every write against `schema.json`; `apply` batches are all or nothing; `rename` and `merge` correct ids and duplicates; `questions` manages the competency questions, each with an `expected` answer checked clause by clause in the code; each Capability carries an `availability` (`available`, `stubbed`, `built_not_reachable`, `planned`); `validate` warns about unanswered competency questions, answered ones with no `expected` answer, entries that serve none, colliding Concept names, and free text that looks like code. Nothing in the graph points at code, so there is no drift detection: `/ontology refresh` reviews areas whose behavior changed since each area's `reviewed` date. `/ontology setup` is the onboarding wizard: it agrees 5–10 competency questions and the core Concept names, seeds a skeleton of about 5–10 entries per area, with each Area's `depends_on` seams (in a large product, only the areas the questions are about are seeded), then checks the map answers each question. Local-only (git-ignored) by default. v0: the model and wizard are still changing. **Not ported to Hermes** (see Notes).
+- [ontology](https://starfysh-tech.github.io/nautilai/plugins/ontology.html): Local-first, technology-agnostic map of how an application works (Area, Actor, Capability, Concept, Process, Event, Rule, Decision) in `<repo>/.ontology/`, which coding agents query before reading code. The graph holds stable domain behavior only, never code, and leaves out what the code and config say better (step flows, timing, UI, prices, settings). A stdlib engine (`scripts/ontology.py`) checks every write against `schema.json`; `apply` batches are all or nothing; `rename` and `merge` correct ids and duplicates; `questions` manages the competency questions, each with an `expected` answer checked clause by clause in the code; each Capability carries an `availability` (`available`, `stubbed`, `built_not_reachable`, `planned`); `validate` warns about unanswered competency questions, answered ones with no `expected` answer, entries that serve none, colliding Concept names, words from a Concept's `avoid` or an Actor's vendor aliases used in other text, and free text that looks like code. Nothing in the graph points at code, so there is no drift detection: `/ontology refresh` reviews areas whose behavior changed since each area's `reviewed_commit` (falling back to its `reviewed` date). Availability cases that fit no value cleanly (feature flags, dev-only builds, outdated or unfinished code) are presented to the user with tradeoffs. `/ontology setup` is the onboarding wizard: it agrees 5–10 competency questions and the core Concept names, seeds a skeleton of about 5–10 entries per area, with each Area's `depends_on` seams (in a large product, only the areas the questions are about are seeded), then checks the map answers each question. Local-only (git-ignored) by default. v0: the model and wizard are still changing. **Not ported to Hermes** (see Notes).
 
 ## Notes for agents — Hermes runtime
 
@@ -222,7 +222,7 @@ mirrored into the skill directory; that mirror does not exist yet.
 - **Read a Capability's `availability`.** `available` means an agent traced it from an
   entry point (an app launch, a screen, a route, a command) and it gives its real
   outcome; `stubbed` means an actor can start it but the outcome is a placeholder or
-  empty (a placeholder sign-in you can press, a visible switch that changes nothing);
+  empty (a "Pay by invoice" button that records no payment, a visible option that changes nothing);
   `built_not_reachable` means the code
   exists but nothing leads to it (a service nothing constructs); `planned` means it is
   not built. The `summary` command appends `[stubbed]`, `[built, not reachable]` or
@@ -234,11 +234,11 @@ mirrored into the skill directory; that mirror does not exist yet.
   scheduled and empty-state work. Each maps to a Capability with its `availability`, or
   the report dismisses it with a reason. Keep a reachable command no question needs if
   an agent could mistake it for something destructive or for another Capability (a
-  "Reset Fixtures" command is not wiping contacts).
+  "Rebuild index" command is not deleting the catalog).
 - **No subagent tool, or three or fewer areas: survey one area at a time yourself**, and
   say which applied in the report.
 - **Look for behavior no one asks for.** Work at launch, on a schedule or on an empty
-  state (seeding sample data, cleanup, migrations) is a Capability used by an Actor of
+  state (restoring a starter catalog, releasing expired holds, migrations) is a Capability used by an Actor of
   kind `time` or `system`. It can undo a deletion, so answers about deletion or
   persistence must account for it.
 - **An `expected` answer must be derivable from the map.** Every clause must be stated
@@ -272,7 +272,7 @@ mirrored into the skill directory; that mirror does not exist yet.
   `remove` keep `answered_by` in step.
 - **A Rule is a scoped promise the system can break.** Who pays, what is owed, what is
   never lost belong; settlement mechanics, retries and timing do not. A physical limit
-  goes in the Concept's definition. Say where the promise holds ("on this phone") and,
+  goes in the Concept's definition. Say where the promise holds ("at the same branch") and,
   for identity, how the thing is recognised. A Rule names a mistake that would still
   compile and pass type checks; if no believable change could break it, it is a fact for
   the Concept's definition.

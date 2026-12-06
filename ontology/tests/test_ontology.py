@@ -1895,6 +1895,125 @@ class LinkPropsAndSelfLinkTests(SeededFixture, unittest.TestCase):
         self.assertTrue(self.repo.ok("validate")["valid"])
 
 
+class ReviewedCommitTests(SeededFixture, unittest.TestCase):
+    def test_template_describes_reviewed_commit(self):
+        props = json.loads(TEMPLATE.read_text())["types"]["Area"]["properties"]
+        self.assertEqual(props["reviewed_commit"]["type"], "string")
+        self.assertIn("commit id", props["reviewed_commit"]["description"])
+
+    def test_upgrade_schema_offers_reviewed_commit(self):
+        edit_schema(self.repo, lambda s: s["types"]["Area"]["properties"].pop("reviewed_commit"))
+        self.repo.fails("update", "--id", "area:checkout", "--set", '{"reviewed_commit":"1d94dd4"}')
+        self.assertEqual(self.repo.ok("upgrade-schema")["added"]["properties"], {"Area": ["reviewed_commit"]})
+        out = self.repo.ok("upgrade-schema", "--apply")
+        self.assertTrue(out["valid"])
+        self.repo.ok("update", "--id", "area:checkout", "--set", '{"reviewed_commit":"1d94dd4"}')
+
+    def test_summary_shows_the_review_parts_present(self):
+        line = "- `area:checkout` Checkout"
+        cases = [({"reviewed": "2026-12-05", "reviewed_commit": "1d94dd4c0ffee1234567890abcdef12345678901"},
+                  " (reviewed 2026-12-05 at 1d94dd4)"),
+                 ({"reviewed": "2026-12-05"}, " (reviewed 2026-12-05)"),
+                 ({"reviewed_commit": "1d94dd4"}, " (reviewed at 1d94dd4)"),
+                 ({}, "")]
+        for props, marker in cases:
+            with self.subTest(props=props):
+                self.repo.ok("update", "--id", "area:checkout", "--unset", "reviewed,reviewed_commit")
+                if props:
+                    self.repo.ok("update", "--id", "area:checkout", "--set", json.dumps(props))
+                text = self.repo.ok("summary")
+                self.assertIn(f"\n{line}{marker}\n", text)
+                self.assertIn("- `cap:place-order` Place order: A customer buys what is in their cart\n", text)
+
+
+class ListedTermTests(SeededFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Concept", "props": {"name": "Customer", "definition": "A person who buys",
+                                                        "aliases": ["Buyer"], "avoid": ["client", "end user", "me"],
+                                                        "distinct_from": ["Account: the client's login"]}},
+            {"op": "add", "type": "Actor", "props": {"name": "Payment provider", "kind": "system",
+                                                      "summary": "Takes the money",
+                                                      "aliases": ["Stripe", "PP"], "goals": ["Stripe settles"]}}))
+
+    def avoided(self):
+        return [w for w in self.repo.ok("validate")["warnings"] if "lists in avoid" in w]
+
+    def outside(self):
+        return [w for w in self.repo.ok("validate")["warnings"] if "an alias of actor:" in w]
+
+    def set_definition(self, text):
+        return self.repo.ok("update", "--id", "term:order", "--set", json.dumps({"definition": text}))
+
+    def test_quiet_on_lists_short_terms_and_own_goals(self):
+        # avoid, distinct_from and aliases are not searched; "me" and "PP" are too short;
+        # an Actor's own goals may name it by product.
+        self.assertEqual((self.avoided(), self.outside()), ([], []))
+
+    def test_avoided_word_warns_whole_word_case_insensitive(self):
+        self.set_definition("What a Client asks for, as an END\nUSER sees it")
+        self.assertEqual(self.avoided(), [
+            "term:order: 'definition' uses 'client', which term:customer lists in avoid (a banned synonym); "
+            "use term:customer's name or an alias (if the word is right here, add it to text_lint_allow)",
+            "term:order: 'definition' uses 'end user', which term:customer lists in avoid (a banned synonym); "
+            "use term:customer's name or an alias (if the word is right here, add it to text_lint_allow)"])
+
+    def test_avoided_word_quiet_on_partial_words(self):
+        self.set_definition("Clientele and subclients, an end username, a theme")
+        self.assertEqual(self.avoided(), [])
+
+    def test_avoided_word_in_any_entity_text(self):
+        self.repo.ok("add", "--type", "Rule", "--props", '{"name":"Client pays once","statement":"x"}')
+        self.repo.ok("update", "--id", "term:customer", "--set", '{"definition":"Not a client"}')
+        w = self.avoided()
+        self.assertEqual([x.split(" uses ")[0] for x in w],
+                         ["rule:client-pays-once: 'name'", "term:customer: 'definition'"])
+
+    def test_outside_name_warns_in_other_entities_and_own_name_or_summary(self):
+        self.set_definition("Paid through stripe")
+        self.repo.ok("update", "--id", "actor:payment-provider", "--set", '{"summary":"Stripe takes money"}')
+        self.assertEqual(self.outside(), [
+            "actor:payment-provider: 'summary' names 'Stripe', an alias of actor:payment-provider; name an outside "
+            "system by its role, and keep product or vendor names in the Actor's aliases (if it is an approved "
+            "domain term, add it to text_lint_allow)",
+            "term:order: 'definition' names 'Stripe', an alias of actor:payment-provider; name an outside "
+            "system by its role, and keep product or vendor names in the Actor's aliases (if it is an approved "
+            "domain term, add it to text_lint_allow)"])
+
+    def test_outside_name_quiet_on_partial_words_and_term_lists(self):
+        self.set_definition("Pinstripes on Striped paper")
+        self.repo.ok("update", "--id", "term:customer", "--set",
+                     '{"aliases":["Buyer","Stripe customer"],"distinct_from":["Stripe: the provider"]}')
+        self.assertEqual(self.outside(), [])
+
+    def test_quiet_on_enum_values_and_role_word_aliases(self):
+        # "system" is an Actor kind (an enum value), not free text; "Provider" is a word of the
+        # Actor's own name, so it names the role, not a product.
+        self.repo.ok("update", "--id", "term:customer", "--set", '{"avoid":["client","system"]}')
+        self.repo.ok("update", "--id", "actor:payment-provider", "--set", '{"aliases":["Stripe","Provider"]}')
+        self.set_definition("Sent to the provider")
+        self.assertEqual((self.avoided(), self.outside()), ([], []))
+
+    def test_text_lint_allow_suppresses_both(self):
+        self.set_definition("A client pays with Stripe")
+        self.assertEqual((len(self.avoided()), len(self.outside())), (1, 1))
+        edit_schema(self.repo, lambda s: s.__setitem__("text_lint_allow", ["CLIENT", "stripe"]))
+        self.assertEqual((self.avoided(), self.outside()), ([], []))
+
+    def test_write_returns_only_introduced_warnings(self):
+        out = self.set_definition("A client pays")
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("uses 'client'", out["warnings"][0])
+        out = self.repo.ok("add", "--type", "Event", "--props", '{"name":"Stripe paid"}')
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("evt:stripe-paid: 'name' names 'Stripe'", out["warnings"][0])
+        out = self.repo.ok("apply", "--file", "-", stdin=batch(
+            {"op": "add", "type": "Event", "props": {"name": "Refunded", "summary": "Money went back"}}))
+        self.assertEqual(out["warnings"], [])
+        self.assertEqual((len(self.avoided()), len(self.outside())), (1, 1))
+
+
 class PerformanceTests(RepoFixture, unittest.TestCase):
     def test_validate_scales(self):
         import time

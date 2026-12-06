@@ -1517,30 +1517,145 @@ def code_snippets(text: str) -> tuple[tuple[str, str], ...]:
     return tuple(found)
 
 
+def lint_allow(schema: dict) -> set[str]:
+    """The schema's `text_lint_allow` terms, trimmed and lowercased; a term listed there is
+    never flagged by a free-text check."""
+    allow = schema.get("text_lint_allow", [])
+    return {a.strip().lower() for a in allow if isinstance(a, str)} if isinstance(allow, list) else set()
+
+
+def free_texts(g: Graph):
+    """Every free-text value in the graph as (where, owner, prop, text): each string property
+    and string array item, on entities (owner is the entity id) and on link props (owner is
+    None). Sorted, so warnings come out in a stable order."""
+    for eid, e in sorted(g.entities.items()):
+        for name, value in e["props"].items():
+            for text in _text_values(value):
+                yield eid, eid, name, text
+    for key in sorted(g.edges):
+        for name, value in g.edges[key]["props"].items():
+            for text in _text_values(value):
+                yield edge_label(*key), None, name, text
+
+
 def text_lint_findings(schema: dict, g: Graph) -> list[str]:
     """Warnings for free-text values (string properties, string items of arrays, on entities
     and on link props) that look like code. See TEXT_LINT_PATTERNS."""
-    allow = schema.get("text_lint_allow", [])
-    allow = {a.strip().lower() for a in allow if isinstance(a, str)} if isinstance(allow, list) else set()
-
-    def scan(where: str, props: dict) -> list[str]:
-        out = []
-        for name, value in props.items():
-            seen = set()
-            for text in _text_values(value):
-                for kind, snippet in code_snippets(text):
-                    if snippet.lower() in allow or snippet in seen:
-                        continue
-                    seen.add(snippet)
-                    out.append(f"{where}: '{name}' looks like code ({kind}: {snippet!r}); the map records "
-                               "behavior in domain words (if it is a domain word, add it to text_lint_allow)")
-        return out
-
+    allow = lint_allow(schema)
     warnings = []
+    seen: set[tuple[str, str, str]] = set()
+    for where, _, name, text in free_texts(g):
+        for kind, snippet in code_snippets(text):
+            if snippet.lower() in allow or (where, name, snippet) in seen:
+                continue
+            seen.add((where, name, snippet))
+            warnings.append(f"{where}: '{name}' looks like code ({kind}: {snippet!r}); the map records "
+                            "behavior in domain words (if it is a domain word, add it to text_lint_allow)")
+    return warnings
+
+
+# The listed-term checks: words the map keeps in a list, found again in free text. A Concept's
+# `avoid` words are banned synonyms; an Actor's `aliases` are outside systems' product or
+# vendor names. Each warns when such a term appears, as a whole word and case-insensitively,
+# in another free-text value. The lists themselves (TERM_LIST_PROPS) are never searched, nor
+# are review stamps. A term shorter than MIN_LISTED_TERM characters, or in text_lint_allow,
+# is never flagged.
+TERM_LIST_PROPS = ("aliases", "avoid", "distinct_from")
+TERM_SKIP_PROPS = frozenset(TERM_LIST_PROPS + ("reviewed", "reviewed_commit"))
+MIN_LISTED_TERM = 3
+# The props of an Actor searched for its own aliases: naming itself by product elsewhere is fine.
+ACTOR_OWN_TEXT_PROPS = ("name", "summary")
+
+
+def term_key(text: str) -> str:
+    """A term as compared: lowercased, inner whitespace collapsed to one space."""
+    return " ".join(text.lower().split())
+
+
+@functools.lru_cache(maxsize=64)
+def terms_regex(keys: tuple[str, ...]) -> re.Pattern:
+    """One pattern matching any of `keys` as a whole word, case-insensitively, longest first."""
+    alts = [r"\s+".join(re.escape(w) for w in k.split()) for k in sorted(keys, key=lambda k: (-len(k), k))]
+    return re.compile(r"(?<!\w)(?:" + "|".join(alts) + r")(?!\w)", re.IGNORECASE)
+
+
+def listed_terms(schema: dict, g: Graph, prop: str, etype: str | None = None) -> dict[str, list[tuple[str, str]]]:
+    """term key -> [(term as written, owning entity id)] for the string items of each entity's
+    `prop` list (only entities of `etype`, when given, and only types that declare `prop`),
+    leaving out short terms and those in text_lint_allow."""
+    allow = lint_allow(schema)
+    found: dict[str, list[tuple[str, str]]] = {}
     for eid, e in sorted(g.entities.items()):
-        warnings += scan(eid, e["props"])
-    for key in sorted(g.edges):
-        warnings += scan(edge_label(*key), g.edges[key]["props"])
+        if (etype and e["type"] != etype) or prop not in _type_pdefs(schema, e["type"]):
+            continue
+        value = e["props"].get(prop)
+        for t in _text_values(value) if isinstance(value, list) else []:
+            key = term_key(t)
+            if len(key) >= MIN_LISTED_TERM and key not in allow and (t.strip(), eid) not in found.get(key, []):
+                found.setdefault(key, []).append((t.strip(), eid))
+    return found
+
+
+def enum_props(schema: dict) -> frozenset[str]:
+    """The names of properties that take a fixed set of values (an `enum`) on any type, such as
+    an Actor's `kind`: their values are the schema's words, not free text."""
+    return frozenset(name for tdef in schema.get("types", {}).values() if isinstance(tdef, dict)
+                     for name, pdef in tdef.get("properties", {}).items()
+                     if isinstance(pdef, dict) and "enum" in pdef)
+
+
+def term_mentions(schema: dict, g: Graph, terms: dict[str, list[tuple[str, str]]]):
+    """Each (where, owner, prop, term key) where a listed term appears in free text, once per
+    value. Skips the term lists, review stamps and enum values, and a name that is exactly the
+    term (the vocabulary check reports that one)."""
+    if not terms:
+        return
+    rx = terms_regex(tuple(sorted(terms)))
+    skip = TERM_SKIP_PROPS | enum_props(schema)
+    for where, owner, name, text in free_texts(g):
+        if name in skip:
+            continue
+        keys = dict.fromkeys(term_key(m.group(0)) for m in rx.finditer(text))
+        for key in keys:
+            if not (name in NAME_PROPS and term_key(text) == key):
+                yield where, owner, name, key
+
+
+def avoided_word_findings(schema: dict, g: Graph) -> list[str]:
+    """Warns when a word in a Concept's `avoid` list (a banned synonym) is used in free text."""
+    terms = listed_terms(schema, g, "avoid")
+    warnings = []
+    for where, _, name, key in term_mentions(schema, g, terms):
+        for word, cid in terms[key]:
+            warnings.append(f"{where}: '{name}' uses {word!r}, which {cid} lists in avoid (a banned synonym); "
+                            f"use {cid}'s name or an alias (if the word is right here, add it to text_lint_allow)")
+    return warnings
+
+
+def _without_role_words(g: Graph, terms: dict[str, list[tuple[str, str]]]) -> dict[str, list[tuple[str, str]]]:
+    """Drops an alias that is a word of its own Actor's name, such as "Provider" on "Contact
+    provider": it names the role, not a product, so finding it in text is no vendor leak."""
+    kept: dict[str, list[tuple[str, str]]] = {}
+    for key, owners in terms.items():
+        rx = terms_regex((key,))
+        rest = [(w, aid) for w, aid in owners if not rx.search(str(g.entities[aid]["props"].get("name", "")))]
+        if rest:
+            kept[key] = rest
+    return kept
+
+
+def outside_name_findings(schema: dict, g: Graph) -> list[str]:
+    """Warns when an Actor's alias (an outside system's product or vendor name) appears in the
+    free text of another entity or link, or in that Actor's own name or summary."""
+    terms = _without_role_words(g, listed_terms(schema, g, "aliases", "Actor"))
+    warnings = []
+    for where, owner, name, key in term_mentions(schema, g, terms):
+        for word, aid in terms[key]:
+            if owner == aid and name not in ACTOR_OWN_TEXT_PROPS:
+                continue
+            warnings.append(f"{where}: '{name}' names {word!r}, an alias of {aid}; name an outside system by its "
+                            "role, and keep product or vendor names in the Actor's aliases (if it is an approved "
+                            "domain term, add it to text_lint_allow)")
     return warnings
 
 
@@ -1642,7 +1757,8 @@ def validate_all(store: Store) -> tuple[list[str], list[str]]:
 
 
 def lint_findings(schema: dict, g: Graph) -> list[str]:
-    return vocabulary_findings(schema, g) + text_lint_findings(schema, g)
+    return (vocabulary_findings(schema, g) + text_lint_findings(schema, g) + avoided_word_findings(schema, g)
+            + outside_name_findings(schema, g))
 
 
 def graph_warnings(schema: dict, g: Graph, raw_questions) -> list[str]:
@@ -1851,6 +1967,22 @@ def availability_marker(e: dict) -> str:
     return AVAILABILITY_MARKERS.get(value, "") if isinstance(value, str) else ""
 
 
+# How many characters of a commit id summary shows.
+SHORT_COMMIT = 7
+
+
+def review_marker(e: dict) -> str:
+    """What summary appends to an entity's line for its review: " (reviewed DATE at COMMIT)",
+    with only the parts it holds, the commit shortened; nothing when it holds neither."""
+    date, commit = e["props"].get("reviewed"), e["props"].get("reviewed_commit")
+    parts = []
+    if isinstance(date, str) and date.strip():
+        parts.append(date.strip())
+    if isinstance(commit, str) and commit.strip():
+        parts.append("at " + commit.strip()[:SHORT_COMMIT])
+    return f" (reviewed {' '.join(parts)})" if parts else ""
+
+
 def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
     """A section listing up to `limit` entities for each summary_types entry that has any."""
     lines: list[str] = []
@@ -1863,7 +1995,7 @@ def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
         for e in items[:limit]:
             b = brief(e)
             lines.append(f"- `{b['id']}` {b['label']}" + (f": {b['summary']}" if b.get("summary") else "")
-                         + availability_marker(e))
+                         + availability_marker(e) + review_marker(e))
         if len(items) > limit:
             lines.append(f"- … {len(items) - limit} more (`find --type {t}`)")
     return lines

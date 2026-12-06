@@ -40,28 +40,40 @@ questions:
    `available`. If the outcome is a placeholder, a fake or empty, set `stubbed`.
 
 Trace the path from the entry point before you set `available` or `stubbed`. A
-placeholder sign-in that an actor can press, and that stores a fake account, is
-`stubbed`. So is a visible switch or option that an actor can change but that changes
-nothing. A service that nothing in the product constructs is `built_not_reachable`.
+"Pay by invoice" button that an actor can press, and that confirms the order without
+recording any payment, is `stubbed`. So is a visible option that an actor can change
+but that changes nothing, such as an "Email me a receipt" box that sends nothing. A
+service that nothing in the product constructs is `built_not_reachable`.
 Never describe the real outcome of a Capability that is not `available` as something the
 actor gets today, in a summary, a Rule or an expected answer. Describe a stubbed outcome
-as what it is, for example "stores a placeholder account".
+as what it is, for example "confirms the order without recording a payment".
+
+Some Capabilities do not fit the four values cleanly: behind a feature flag, present
+only in development or test builds, dependent on a user setting or a device capability,
+built but outdated or superseded, half-finished, or something else. Never decide these
+silently. Present each case to the user with the options and the tradeoff of each,
+recommend one, and record the user's choice. For example, `available` tells an agent
+the code path is live and must keep working, but overstates it for users who never see
+it; `built_not_reachable` matches what users get, but can lead an agent to treat live
+code as dead. Whatever the user chooses, state the condition in the Capability's
+`summary`, for example "only in development builds" or "only when the shop owner turns
+on gift wrapping". List each such call in your report with the choice made.
 
 The `summary` command marks each Capability that is not `available` with `[stubbed]`,
 `[built, not reachable]` or `[planned]`. The command adds the marker. Never write it into
 a Capability's own `summary` text, or the overview shows it twice.
 
 Some behavior starts without a person or an outside system asking for it: at launch, on
-a schedule, or when a list is empty. Seeding sample data, cleanup, migrations and a
-background refresh are examples. Record it as a Capability that an Actor of kind `time`
-(for a schedule) or `system` (for the product's own start-up or empty-state work) uses,
-with its `availability`. Such behavior can undo what an actor did, so an answer about
+a schedule, or when a list is empty. Restoring a starter catalog when it is empty,
+releasing expired holds, migrations and a nightly refresh are examples. Record it as a
+Capability that an Actor of kind `time` (for a schedule) or `system` (for the product's
+own start-up or empty-state work) uses, with its `availability`. Such behavior can undo what an actor did, so an answer about
 deletion or persistence accounts for it.
 
 A `Rule` or `Decision` is a business promise or policy, such as who may refund an order
 or what data never leaves the device. Promises about who pays, when someone is owed
-something, and what they never lose belong in the map: "the owner never pays for a failed
-setup" is a Rule. The mechanics behind such a promise are implementation, so leave them
+something, and what they never lose belong in the map: "a customer is never charged for
+an order that does not ship" is a Rule. The mechanics behind such a promise are implementation, so leave them
 out: step order, retries, waits, timeouts, when a charge is settled, and how a ledger
 records it.
 
@@ -69,22 +81,22 @@ A Rule is a promise the system can break, so breaking it is a bug. Test each one
 names a mistake that would still compile and pass type checks. If you cannot describe a
 believable change to the system that breaks it, it is not a Rule. A fact about a thing
 belongs in its Concept's definition. A physical or outside constraint the system cannot
-break, such as "the device only joins 2.4 GHz networks", also goes in the definition of
-the Concept it limits. "The owner never pays for a failed setup" passes the test: a
-change that charges before the setup is confirmed breaks it.
+break, such as "the carrier does not deliver to post office boxes", also goes in the
+definition of the Concept it limits. "A customer is never charged for an order that does
+not ship" passes the test: a change that charges before the order ships breaks it.
 
 Every Rule in the map is a promise the code keeps today, as of its area's `reviewed`
-date. Write a Rule only after you confirm it in the code. When the user states an intent
+date and `reviewed_commit`. Write a Rule only after you confirm it in the code. When the user states an intent
 the code breaks, that is a known bug: put it in your report, not into the map. A promise
 in a product document in the repo that the code does not keep also goes in your report,
 as a candidate for the user to confirm.
 
-Every Rule says where it holds when it does not hold everywhere, for example "on this
-phone" or "for the same account". Claiming more than the code delivers is an error: "the
-same hardware is never charged twice" was wrong because it held only against the list
-stored on one phone. A Rule about identity also says how the thing is recognised, in
-domain terms: "a device is recognised by its hardware identity, even when its name
-changes", not only "a device is recognised".
+Every Rule says where it holds when it does not hold everywhere, for example "at the same
+branch" or "for the same account". Claiming more than the code delivers is an error: "a
+member borrows at most five books" was wrong because each branch counted only its own
+loans. A Rule about identity also says how the thing is recognised, in domain terms: "a
+patient is recognised by date of birth and insurance number, even when their name
+changes", not only "a patient is recognised".
 
 Name each thing one way. A Concept's `aliases` are other names for it that are fine to
 use. Its `avoid` lists banned synonyms: words that mean this Concept but should not be
@@ -93,7 +105,7 @@ sound related but mean something else, each as `"word: how it differs"`, such as
 `"Account: the login a customer signs in with, not the customer"`. Before you put a word
 in `avoid`, confirm it means this same Concept. A word that names something else, such as
 "password" on a credential, goes in `distinct_from`. A format or file-type name, such as
-CSV or vCard, is not an alias of a Concept. Leave it out, or name it in the definition
+CSV or PDF, is not an alias of a Concept. Leave it out, or name it in the definition
 when users choose between formats. An Actor's `aliases` are the other names users know
 it by, such as an outside system's product name.
 `validate` warns when one term names two entries (a Concept's or an Actor's name or
@@ -114,16 +126,16 @@ none fits. Record a lifecycle step as a `changes` link with `from_state` and `to
 
 - **A thing and the record of it.** When a real-world thing and the system's record of
   it have different lifecycles, keep them as two Concepts linked with a typed relation,
-  for example a physical device and the owner's saved entry for it. Never give one
-  Concept states from both.
+  for example a physical copy of a book and the library's catalog record for it. Never
+  give one Concept states from both.
 - **Derived values.** A Concept whose value is derived, such as a balance or a total,
-  says in its definition what it is derived from, in domain terms ("free credits plus
-  purchased credits minus credits used"), and links to those Concepts with
-  `derived_from`. Exact numbers and prices stay out.
+  says in its definition what it is derived from, in domain terms ("fines charged minus
+  payments received"), and links to those Concepts with `derived_from`. Exact numbers and prices stay out.
 - **Kinds with different permissions.** When kinds of a thing are allowed different
-  things, such as fully and partially supported device models, model the kind as a
-  Concept with `states` or as an `is_a` hierarchy, and add one Rule for what each level
-  permits. The catalog of individual members stays in the code.
+  things, such as appointment types patients may book online and ones only staff may
+  book, model the kind as a Concept with `states` or as an `is_a` hierarchy, and add one
+  Rule for what each level permits. The list of which item is of which kind stays in the
+  code.
 
 The engine enforces the structural part. Each type accepts only its defined properties,
 so a property such as `framework` or `path` is rejected, and a `sources` field is
@@ -224,7 +236,7 @@ found in the code. Read the code; do not grow the map to cover it.
 | Command | Purpose |
 |---|---|
 | `status` | Whether a store exists, where, shared or local, counts (`records` counts the records replayed from the log; one batch line holds many) |
-| `summary [--limit N]` | Markdown overview: counts by type, the main areas, actors, capabilities (each one that is not `available` marked `[stubbed]`, `[built, not reachable]` or `[planned]`), the rules, and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
+| `summary [--limit N]` | Markdown overview: counts by type, the main areas (each with its review, as "(reviewed YYYY-MM-DD at abc1234)"), actors, capabilities (each one that is not `available` marked `[stubbed]`, `[built, not reachable]` or `[planned]`), the rules, and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
 | `types` | The schema: every type, property, and relation with its description |
 | `find [--type T] [--where JSON] [--text S]` | Search entities. Each `--text` hit carries `matched`, the property that matched |
 | `get --id ID` | One entity with incoming and outgoing relations |
@@ -272,7 +284,7 @@ an entry listed in its `answered_by`; an answer the map cannot give is not the m
 answer. Check every clause of an `expected` answer in the code as strictly as a Rule, including edge behavior such as undo, cancellation and failure
 partway through. When it mentions a Capability that is not `available`, it says so, and
 it names a stubbed outcome for what it is. An answer about deletion or persistence
-accounts for behavior no actor starts, such as sample data seeded again at launch.
+accounts for behavior no actor starts, such as a starter catalog restored at launch.
 `rename`, `merge` and `remove` keep `answered_by` in
 step; a question that loses its last id goes back to open.
 
@@ -290,9 +302,11 @@ as warnings and still exits 0:
   coverage is unchecked "(expected before questions are answered)"
 - a term that is the name or alias of two entries (Concepts, or Actors through their
   `aliases`), or one entry's name or alias and a Concept's `avoid`
-- free text that looks like code, unless the term is in `text_lint_allow`
+- a word from a Concept's `avoid` in any entry's free text
+- an Actor's alias in another entry's free text, or in the Actor's own name or summary
+- free text that looks like code
 
-Treat warnings as gaps to fix or to leave out on purpose, not as noise.
+The three free-text warnings skip any term in `text_lint_allow`. Treat warnings as gaps to fix or to leave out on purpose, not as noise.
 
 ### Batch format
 
