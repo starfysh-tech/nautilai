@@ -53,11 +53,12 @@ TYPE_CHECKS = {
 # The guidance revision: which version of the skill's guidance on what a correct map
 # contains an Area was last checked under (its `reviewed_guidance`). Revision 1 is every
 # map checked before revision 2 added side-path checks for Rules, stub limitations kept out
-# of Rules, seed-only states and simulated-by-design behavior.
+# of Rules, seed-only states and simulated-by-design behavior. Revision 3 keeps a Rule a
+# defect breaks, narrowing only for paths built to bypass the check.
 # Maintainers: bump GUIDANCE_REVISION and add a row to the "Guidance revisions" table in
 # skills/ontology/workflows/refresh.md whenever guidance changes what a correct map
 # contains, so refresh re-checks areas reviewed under the older guidance.
-GUIDANCE_REVISION = 2
+GUIDANCE_REVISION = 3
 # An Area reviewed with no `reviewed_guidance` was checked under the first revision.
 FIRST_GUIDANCE_REVISION = 1
 # Never store secrets in a file agents read. Schemas may add to this list.

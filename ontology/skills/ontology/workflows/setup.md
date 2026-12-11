@@ -368,12 +368,27 @@ digits needs an explicit `"id"`. Relate what you found with the relations
    the user can drop the line to undo it.
 2. Check every Rule yourself. Open the evidence for each one and confirm in the code
    that the promise holds as stated, and everywhere it claims to hold. A subagent's
-   evidence alone is not enough. Confirm it also holds for maintenance and admin
-   commands, seed or demo data, imports, and two simultaneous requests. When one of
-   these breaks it, scope the Rule to what does hold, and list the exception for the
-   report. For example, "every change to an order leaves a history entry" becomes
+   evidence alone is not enough. Before you keep a Rule, check it against each of these:
+   - maintenance and admin commands, and the maintenance scripts the survey found;
+   - seed or demo data and imports;
+   - each input format or kind of request it covers, not just the first one you read;
+   - two simultaneous requests;
+   - exits other than a clean one: a crash, a killed process, a restart.
+
+   Then tell the two kinds of break apart.
+   - **A path built to bypass the check** (a reset command, a seed loader, an import, a
+     repair script): scope the Rule to what does hold, and list the exception for the
+     report. For example, "every change to an order leaves a history entry" becomes
    "every change to an order made in the product leaves a history entry" when a command
-   that reloads demo orders writes no history. Narrow a Rule's scope to what the code supports,
+   that reloads demo orders writes no history.
+   - **A defect in a check the code makes** (two simultaneous requests both pass it, a
+     crash skips the cleanup, one input format slips past it): keep the Rule as the
+     promise, because narrowing it would teach an agent to preserve the bug. Every
+     expected answer the defect touches says what the code actually does, and the report
+     lists the defect as a bug. A promise the code never checks at all is not a Rule;
+     it is a known bug for the report.
+
+   Record, for the report, which of these you checked each Rule against. Narrow a Rule's scope to what the code supports,
    reword it, or move it to the uncertain list. Then name a believable change to the
    system that would break it and still compile; if you cannot, the Rule is a fact or
    a constraint of the world, so move it into its Concept's definition. When you
@@ -538,6 +553,8 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
 - the promises in the repo's product docs that the code does not keep, as candidates
   for the user to confirm, and the states that nothing enters, not even seed data
 - each Rule scoped in step 7 because a side path breaks it, with that side path
+- each Rule kept despite a defect that breaks it, with the defect as a bug
+- for each Rule, the checks from step 7 it was confirmed against
 - the `validate` warnings left after step 8, and what you did about each
 - each intent the user stated that the code breaks, as a known bug
 - the merges made (with anything a forced merge dropped) and the uncertain candidates

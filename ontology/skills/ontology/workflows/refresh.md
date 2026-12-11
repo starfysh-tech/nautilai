@@ -64,7 +64,7 @@ The map holds no links to code, so you decide what to re-check by reading the co
 - Then check the guidance revision. Run `ontology.py status` and read
   `guidance_revision` and `areas_behind_guidance`. Each listed area was last checked
   under an older guidance revision (`validate` warns about it, and `summary` marks it
-  `[guidance 1 < 2]`). An area on the review list gets the full review in step 5, which
+  `[guidance 2 < 3]`). An area on the review list gets the full review in step 5, which
   checks it against all current guidance. Each other listed area gets the guidance pass
   in step 4, even though its code is unchanged.
 
@@ -97,6 +97,7 @@ area's code is unchanged, so the rest of its review still holds.
 |---|---|
 | 1 | Every map checked before revision 2. An area with `reviewed` but no `reviewed_guidance` was checked under revision 1 |
 | 2 | Each Rule is checked against side paths: maintenance and admin commands, seed and demo data, imports, and two simultaneous requests. A limitation that exists only because a Capability is not `available` is never a Rule; it goes in the Capability's `summary`. A Concept state that only seed or demo data holds is recorded in `states` and marked so in the definition. Behavior simulated on purpose, and a real record whose outside outcome is fake, are judgment calls for the user, presented with tradeoffs |
+| 3 | A defect in a check the code makes (a race, a crash skipping a cleanup, an input format that slips past) no longer narrows a Rule: the Rule stays the promise, each expected answer it touches says what the code does, and the report lists the bug. Only a path built to bypass the check narrows a Rule. Each Rule is checked against each input format it covers and against exits other than a clean one, and every new or changed Rule is checked against the side paths the map already records |
 
 When you finish an area's guidance pass, collect the same `update` that step 5 collects
 at the end of a review: `reviewed`, `reviewed_commit` and `reviewed_guidance`. Apply the
@@ -146,7 +147,8 @@ an agent could mistake it for something destructive or for another Capability.
 | Two entities of one type for the same behavior | Ask the user, then collect a `merge` into the clearer one. Move any better text from the duplicate across with an `update` first; if `merge` refuses, resolve each conflict it names. Use `"force": true` only after showing the user what it would drop |
 | Entry that serves no question | Ask the user whether a question is missing or the entry should go |
 | Rule that claims more than the code delivers | Show the Rule and the code; propose a narrower scope ("at the same branch", "for the same account") and ask |
-| Rule that a maintenance or admin command, seed or demo data, an import, or two simultaneous requests breaks | Check each Rule in the area against these side paths, as setup step 7 does. Show the Rule and the side path; propose a scope that holds ("every action in the product") and ask. List the exception in the report |
+| Rule that a maintenance or admin command, seed or demo data, an import, or two simultaneous requests breaks | Check each Rule in the area against the checklist in setup step 7. A path built to bypass the check: show the Rule and the path, propose a scope that holds ("every action in the product") and ask, and list the exception in the report. A defect in a check the code makes: keep the Rule, make each expected answer it touches say what the code does, and list the defect as a bug |
+| Rule written or changed in this refresh that a side path already recorded in the map breaks | Before applying any batch, check each new or changed Rule against every side path the map already records, such as a reset or import described in a Capability's `summary`. A new Rule that contradicts the map's own text is a finding |
 | Rule that states a limitation that exists only because a Capability is `stubbed`, `built_not_reachable` or `planned` | Ask the user, then move the limitation into the Capability's `summary` and narrow the Rule to the promise the product means to keep, or remove it, as `SKILL.md` describes |
 | Rule that states a physical or outside limit the system cannot break, or a fact no believable change to the system could break | Ask the user, then move it into the definition of the Concept it limits and remove the Rule |
 | Promise in the repo's product docs that the code does not keep | List it in the report as a candidate for the user to confirm; do not add it to the map |

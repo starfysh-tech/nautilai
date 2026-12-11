@@ -60,8 +60,12 @@ X", "where is X handled", "how does X work".
   Capability that records something real while the outside outcome it stands for is
   not, are the same kind of call.
 - **Rules are promises, checked on every path.** The wizard checks each Rule against
-  maintenance commands, seed and demo data, imports, and simultaneous requests, and
-  narrows or drops one that a side path breaks. A stub's limitation (no one can see a
+  maintenance commands and scripts, seed and demo data, imports, each input format it
+  covers, simultaneous requests, and exits other than a clean one. A path built to
+  bypass a check, such as a demo reset, narrows the Rule. A defect in a check the code
+  makes, such as a race, does not: the Rule stays the promise, the expected answers say
+  what the code actually does, and the report lists the bug, so an agent never learns
+  to preserve it. The report lists what each Rule was checked against. A stub's limitation (no one can see a
   report yet, because there is no screen for it) is never a Rule; it goes in the
   Capability's `summary`. A Concept state that only seed or demo data holds is recorded
   and marked as such in its definition.
@@ -217,7 +221,7 @@ X", "where is X handled", "how does X work".
   checked under older guidance keeps the mistakes that guidance allowed. The engine holds
   a guidance revision, a whole number. `status` reports it with `areas_behind_guidance`,
   the reviewed Areas whose `reviewed_guidance` is lower or missing (missing counts as 1).
-  `validate` warns about each one, and `summary` marks it `[guidance 1 < 2]`. Refresh runs
+  `validate` warns about each one, and `summary` marks it `[guidance 2 < 3]`. Refresh runs
   a guidance pass on each: it re-checks the area's Rules, its Concepts' states and
   definitions, and its Capabilities against what the newer revisions added, even when the
   code is unchanged. Refresh's "Guidance revisions" table lists what each revision added.

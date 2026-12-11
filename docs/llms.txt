@@ -231,7 +231,11 @@ mirrored into the skill directory; that mirror does not exist yet.
   only after tracing the path yourself. Behavior simulated on purpose, or a real record
   whose outside outcome is fake, is the user's call, presented with tradeoffs.
 - **A Rule must hold on every path, not just the main one.** Check it against maintenance
-  commands, seed and demo data, imports, and simultaneous requests. A stub's limitation
+  commands and scripts, seed and demo data, imports, each input format it covers,
+  simultaneous requests, and exits other than a clean one. A path built to bypass the
+  check narrows the Rule. A defect in a check the code makes (a race, a skipped
+  cleanup) does not: keep the Rule, say what the code does in the expected answers, and
+  report the bug. Never narrow a Rule around a bug. A stub's limitation
   is never a Rule; it goes in the Capability's `summary`. A state only seed or demo data
   holds is recorded and marked so in the Concept's definition.
 - **Guidance revisions.** `status` reports `guidance_revision` and `areas_behind_guidance`:

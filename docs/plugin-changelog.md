@@ -16,6 +16,15 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ## 2026-12-11
 
+- **ontology**: two test runs wrote Rules that a race or a crash breaks. Narrowing each
+  Rule to make it true would have taught agents to preserve the bug, as stub
+  limitations did before. A defect in a check the code makes now keeps the Rule, with
+  the expected answers saying what the code does and the report listing the bug; only a
+  path built to bypass the check, such as a demo reset, narrows a Rule. Each Rule is
+  also checked against input formats and unclean exits, and refresh checks new Rules
+  against the side paths the map already records, after one run wrote a Rule its own
+  reset summary contradicted. Guidance revision 3, so refresh re-checks older maps.
+  ([setup](../ontology/skills/ontology/workflows/setup.md))
 - **ontology**: a refresh test on a map built under older guidance kept a seed-only
   state missing, because refresh only follows code changes and that area's code had not
   changed. Guidance fixes never reached existing maps. Each Area now records the guidance
