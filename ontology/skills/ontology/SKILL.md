@@ -88,7 +88,9 @@ definition of the Concept it limits. "A customer is never charged for an order t
 not ship" passes the test: a change that charges before the order ships breaks it.
 
 Every Rule in the map is a promise the code keeps today, as of its area's `reviewed`
-date and `reviewed_commit`. Write a Rule only after you confirm it in the code. When the user states an intent
+date and `reviewed_commit`. An Area's `reviewed_guidance` records the guidance revision
+it was checked under; refresh re-checks an area behind the current revision even when
+its code is unchanged. Write a Rule only after you confirm it in the code. When the user states an intent
 the code breaks, that is a known bug: put it in your report, not into the map. A promise
 in a product document in the repo that the code does not keep also goes in your report,
 as a candidate for the user to confirm.
@@ -246,8 +248,8 @@ found in the code. Read the code; do not grow the map to cover it.
 
 | Command | Purpose |
 |---|---|
-| `status` | Whether a store exists, where, shared or local, counts (`records` counts the records replayed from the log; one batch line holds many) |
-| `summary [--limit N]` | Markdown overview: counts by type, the main areas (each with its review, as "(reviewed YYYY-MM-DD at abc1234)"), actors, concepts (each with its definition, aliases and avoided words), capabilities (each one that is not `available` marked `[stubbed]`, `[built, not reachable]` or `[planned]`), the rules (each with its statement), and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
+| `status` | Whether a store exists, where, shared or local, counts (`records` counts the records replayed from the log; one batch line holds many), the current `guidance_revision`, and `areas_behind_guidance`: each reviewed Area last checked under an older guidance revision, with that revision (an Area with no `reviewed_guidance` counts as revision 1) |
+| `summary [--limit N]` | Markdown overview: counts by type, the main areas (each with its review, as "(reviewed YYYY-MM-DD at abc1234)", and `[guidance 1 < 2]` when it was checked under an older guidance revision), actors, concepts (each with its definition, aliases and avoided words), capabilities (each one that is not `available` marked `[stubbed]`, `[built, not reachable]` or `[planned]`), the rules (each with its statement), and each competency question marked `[answered]`, `[open]` or `[out of scope]` |
 | `types` | The schema: every type, property, and relation with its description |
 | `find [--type T] [--where JSON] [--text S]` | Search entities. Each `--text` hit carries `matched`, the property that matched |
 | `get --id ID` | One entity with incoming and outgoing relations |
@@ -316,6 +318,9 @@ as warnings and still exits 0:
 - a word from a Concept's `avoid` in any entry's free text
 - an Actor's alias in another entry's free text, or in the Actor's own name or summary
 - free text that looks like code
+- a reviewed Area last checked under an older guidance revision than the current one
+  (its `reviewed_guidance` is lower, or missing, which counts as revision 1); refresh
+  re-checks it. An Area with no `reviewed` date gets no such warning
 
 The three free-text warnings skip any term in `text_lint_allow`. Treat warnings as gaps to fix or to leave out on purpose, not as noise.
 

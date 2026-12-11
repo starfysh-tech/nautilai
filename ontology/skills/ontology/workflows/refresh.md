@@ -37,7 +37,10 @@ touches the competency questions or `text_lint_allow`. If it added `availability
 Capability, or added new `availability` values such as `stubbed`, add every area to the
 review list in step 3, so each Capability gets its `availability` set or re-checked. If
 it added `reviewed_commit` to Area, add every area to the review list too, so each one
-gets a commit to anchor the next refresh.
+gets a commit to anchor the next refresh. If it added `reviewed_guidance` to Area, every
+reviewed area is behind the current guidance revision; step 3 picks them up from
+`status`. Without `reviewed_guidance` in the schema, an area cannot record its guidance
+revision, so the next refresh runs the guidance pass on it again.
 
 ## 3. Choose what to review
 
@@ -58,10 +61,48 @@ The map holds no links to code, so you decide what to re-check by reading the co
 - Add the gaps `validate` and `summary` show: the areas an `[open]` question is about,
   a Capability with no `part_of`, a Rule that constrains nothing, or an entry whose text
   looks like code or whose name collides with another Concept's.
+- Then check the guidance revision. Run `ontology.py status` and read
+  `guidance_revision` and `areas_behind_guidance`. Each listed area was last checked
+  under an older guidance revision (`validate` warns about it, and `summary` marks it
+  `[guidance 1 < 2]`). An area on the review list gets the full review in step 5, which
+  checks it against all current guidance. Each other listed area gets the guidance pass
+  in step 4, even though its code is unchanged.
 
-Propose the list and confirm it with the user before reviewing.
+Propose both lists, the areas to review and the areas for a guidance pass only, and
+confirm them with the user before reviewing.
 
-## 4. Review each area
+## 4. Run the guidance pass
+
+The guidance on what a correct map contains improves over time, and refresh otherwise
+follows only code changes. An area checked under an older guidance revision keeps the
+mistakes that guidance allowed, such as a missing seed-only state, until a guidance pass
+re-checks it.
+
+For each area in the guidance pass list, read its revision from `areas_behind_guidance`
+and find the rows below with a higher revision. Run
+`ontology.py neighbors --id <area> --depth 2` and `ontology.py rules --id <area>`. Then
+read the code and re-check what those rows added:
+
+- the area's Rules,
+- the `states` and definitions of the Concepts its Capabilities change or read,
+- its Capabilities and their `availability`.
+
+Use the matching rows of the finding table in step 5, with the same approvals: any
+change to a Rule needs the user's OK. Do not re-check what the rows do not cover; the
+area's code is unchanged, so the rest of its review still holds.
+
+### Guidance revisions
+
+| Revision | What it added |
+|---|---|
+| 1 | Every map checked before revision 2. An area with `reviewed` but no `reviewed_guidance` was checked under revision 1 |
+| 2 | Each Rule is checked against side paths: maintenance and admin commands, seed and demo data, imports, and two simultaneous requests. A limitation that exists only because a Capability is not `available` is never a Rule; it goes in the Capability's `summary`. A Concept state that only seed or demo data holds is recorded in `states` and marked so in the definition. Behavior simulated on purpose, and a real record whose outside outcome is fake, are judgment calls for the user, presented with tradeoffs |
+
+When you finish an area's guidance pass, collect the same `update` that step 5 collects
+at the end of a review: `reviewed`, `reviewed_commit` and `reviewed_guidance`. Apply the
+pass's writes with the review's writes, after showing them to the user.
+
+## 5. Review each area
 
 For each area, run `ontology.py neighbors --id <area> --depth 2`, then read the code that
 serves it and compare what the code does with what the map says. Re-check the
@@ -106,6 +147,7 @@ an agent could mistake it for something destructive or for another Capability.
 | Entry that serves no question | Ask the user whether a question is missing or the entry should go |
 | Rule that claims more than the code delivers | Show the Rule and the code; propose a narrower scope ("at the same branch", "for the same account") and ask |
 | Rule that a maintenance or admin command, seed or demo data, an import, or two simultaneous requests breaks | Check each Rule in the area against these side paths, as setup step 7 does. Show the Rule and the side path; propose a scope that holds ("every action in the product") and ask. List the exception in the report |
+| Rule that states a limitation that exists only because a Capability is `stubbed`, `built_not_reachable` or `planned` | Ask the user, then move the limitation into the Capability's `summary` and narrow the Rule to the promise the product means to keep, or remove it, as `SKILL.md` describes |
 | Rule that states a physical or outside limit the system cannot break, or a fact no believable change to the system could break | Ask the user, then move it into the definition of the Concept it limits and remove the Rule |
 | Promise in the repo's product docs that the code does not keep | List it in the report as a candidate for the user to confirm; do not add it to the map |
 | Outside system named by its product | Collect a `rename` and an `update` that name the Actor by its role and move the product name to its `aliases`; list it with the vocabulary exceptions in the report |
@@ -113,20 +155,20 @@ an agent could mistake it for something destructive or for another Capability.
 | Free text that uses a word from a Concept's `avoid` | Collect an `update` that rewords it with the Concept's name. If the word is a genuine term here, ask the user whether to add it to `text_lint_allow` |
 | A vendor or product name, kept in an Actor's `aliases`, that appears in another entry's text or in the Actor's own name or summary | Collect an `update` that refers to the Actor by its role and keeps the name only in its `aliases`. If the name is a genuine domain term, ask the user whether to add it to `text_lint_allow` |
 | A term that names two Concepts, or names one and is in another's `avoid` | Ask the user which Concept keeps the word; collect `update`s that move it to the other's `avoid` or `distinct_from`, or a `merge` if both are the same thing |
-| Question whose map answer no longer matches its `expected` answer | Decide in the code whether the map is wrong or the behavior changed (see step 5) |
+| Question whose map answer no longer matches its `expected` answer | Decide in the code whether the map is wrong or the behavior changed (see step 6) |
 
 A code change that leaves behavior alone needs no write. Never add code details while
 updating, and leave out what is better found in the code: step flows, timing, UI,
 prices and configuration values. Merges and removals always need the user's OK. Any
 change to a Rule or Decision also needs the user's OK; batch those into one approval.
-An Area's `reviewed` and `reviewed_commit`, and renames and updates of other types,
-need no OK.
+An Area's `reviewed`, `reviewed_commit` and `reviewed_guidance`, and renames and updates
+of other types, need no OK.
 
 When you finish an area, collect an `update` that sets the area's `reviewed` date to
-today and its `reviewed_commit` to the current commit from `git rev-parse HEAD`, even if
-nothing else changed
-(`{"op":"update","id":"<area>","set":{"reviewed":"YYYY-MM-DD","reviewed_commit":"<commit>"}}`).
-Without git, set only `reviewed`. If the working tree has uncommitted changes in the
+today, its `reviewed_commit` to the current commit from `git rev-parse HEAD`, and its
+`reviewed_guidance` to the `guidance_revision` from `status`, even if nothing else changed
+(`{"op":"update","id":"<area>","set":{"reviewed":"YYYY-MM-DD","reviewed_commit":"<commit>","reviewed_guidance":<revision>}}`).
+Without git, set `reviewed` and `reviewed_guidance` only. If the working tree has uncommitted changes in the
 area's code, say so in the report: the commit does not include them. The review also dates every Rule in the area: each one
 held then.
 
@@ -139,7 +181,7 @@ Apply the collected writes as one batch with `apply --file -`, after showing the
 user. Read the `warnings` it returns: only the ones the batch introduced. Run `validate`
 for the full list.
 
-## 5. Re-check the questions
+## 6. Re-check the questions
 
 Run `ontology.py questions list`. Answer each answered question again from the map
 alone, without the code, and compare your answer with its `expected` answer.
@@ -176,13 +218,13 @@ evidence, as setup step 6 does, and apply it after the user's OK. Make every oth
 question change after the user's OK too, and never edit
 `schema.json` by hand. Run `validate` again.
 
-## 6. Compact
+## 7. Compact
 
 If `status` reports more than five times as many `records` as entities plus
 relations, run `ontology.py compact` and give the backup path. Compacting keeps
 the original timestamps and the 5 newest backups.
 
-## 7. Report
+## 8. Report
 
 Report what was added, updated, renamed, merged, and removed, which Capabilities changed
 `availability` and each `availability` call the user made with the choice, which questions' answers no longer matched their `expected` answer and
@@ -191,7 +233,8 @@ changed `expected` answer and any edge-behavior gap, the clauses added to entrie
 `answered_by` so the map states each answer, the entry points dismissed with their
 reasons, the questions revised with their evidence, the product-doc promises and
 never-entered states left for the user to confirm, the side paths that Rules were scoped
-around, the test for each Rule in the reviewed areas (with `file:line`, or
+around, each area that got a guidance pass with the guidance revision it moved from and
+what the pass changed (or that it changed nothing), the test for each Rule in the reviewed areas (with `file:line`, or
 "no test found"), which areas were marked reviewed, which areas were anchored on a date instead of a
 commit, which areas were left unreviewed, and the
 questions and warnings still open.

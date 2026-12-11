@@ -22,7 +22,7 @@ Expect the schema and the wizard's steps to change.
 | Command | What it does |
 |---|---|
 | `/ontology setup` | Onboarding wizard: choose storage and vocabulary, agree the competency questions and the core Concept names, survey the repo for a skeleton map, account for every entry point, and set each capability's availability from a traced path, revise a question when the code shows a better one, approve the seed, check that the map answers each question and record the expected answer after confirming each clause in the code, optionally add a pointer to `CLAUDE.local.md` or `CLAUDE.md`, then report, listing each vocabulary exception for you to confirm |
-| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed_commit` or `reviewed` date (or as you name them) plus the gaps `validate` reports, compare, fix the map behind an approval, re-check each question against its expected answer, report a test for each Rule (or "no test found"), and mark each area reviewed |
+| `/ontology refresh` | Review the map against the code: pick the areas whose behavior changed since each area's `reviewed_commit` or `reviewed` date (or as you name them) plus the gaps `validate` reports, run a guidance pass on each area checked under an older guidance revision even when its code is unchanged, compare, fix the map behind an approval, re-check each question against its expected answer, report a test for each Rule (or "no test found"), and mark each area reviewed |
 | `/ontology <question>` | Answer from the map, e.g. "how does checkout work", "who can refund an order", "what depends on billing" |
 
 The skill also loads on its own when a coding task starts in a repo that has a
@@ -121,7 +121,8 @@ X", "where is X handled", "how does X work".
   constrains counts as served, as `rules --id` walks areas), a term that names two entries (Concepts, or Actors
   through their `aliases`) or names one and is in a Concept's `avoid`, a word from a Concept's `avoid` used in any entry's text, an Actor's alias (a vendor or
   product name) used in other text, and free text that looks like code (a file name, a
-  path, `::`, a call, a camelCase identifier, a URL). Until the wizard fills `answered_by`, a dry
+  path, `::`, a call, a camelCase identifier, a URL), and a reviewed Area checked under an
+  older guidance revision. Until the wizard fills `answered_by`, a dry
   run warns that coverage is unchecked "(expected before questions are answered)";
   that warning is expected. A genuine domain term, such as a product name
   kept as an approved vocabulary exception, can be listed in `text_lint_allow` in
@@ -178,7 +179,8 @@ X", "where is X handled", "how does X work".
   `neighbors` shows them. An outside system is an Actor named by its role, and the
   product name users know it by goes in the Actor's `aliases`; the report lists each
   one with the vocabulary exceptions. Processes carry no step list; step flows stay in the code. An Area carries a
-  `reviewed` date and a `reviewed_commit`, the code revision it was checked against. Nothing in
+  `reviewed` date, a `reviewed_commit`, the code revision it was checked against, and a
+  `reviewed_guidance`, the guidance revision it was checked under. Nothing in
   the graph points at code: no file paths, languages, frameworks, vendors, tables, or
   endpoints. Each type rejects properties it does not define, and the engine refuses a
   `sources` field. The `empty` template starts with no types. Either way, `schema.json`
@@ -211,6 +213,14 @@ X", "where is X handled", "how does X work".
   when code changes. `/ontology refresh` has the agent read the commits since each
   area's `reviewed_commit` (or, without one, since its `reviewed` date), decide which areas' behavior they touched, and review those
   areas against the code.
+- **Guidance revisions.** The guidance on what a correct map contains improves, and a map
+  checked under older guidance keeps the mistakes that guidance allowed. The engine holds
+  a guidance revision, a whole number. `status` reports it with `areas_behind_guidance`,
+  the reviewed Areas whose `reviewed_guidance` is lower or missing (missing counts as 1).
+  `validate` warns about each one, and `summary` marks it `[guidance 1 < 2]`. Refresh runs
+  a guidance pass on each: it re-checks the area's Rules, its Concepts' states and
+  definitions, and its Capabilities against what the newer revisions added, even when the
+  code is unchanged. Refresh's "Guidance revisions" table lists what each revision added.
 - **What the agent may change.** It adds behavior it confirmed in code and corrects
   entities the code contradicts in the area it touched, then lists those writes. It asks
   before removing or merging an entity, changing a Decision or Rule, or editing the
@@ -239,3 +249,7 @@ python3 ontology/tests/test_ontology.py
 
 The suite builds throwaway repos (git and plain) in a temp directory and drives the CLI
 as a subprocess. It is offline.
+
+When guidance changes what a correct map contains, bump `GUIDANCE_REVISION` in
+`scripts/ontology.py` and add a row to the "Guidance revisions" table in
+`skills/ontology/workflows/refresh.md`. A test fails when the two disagree.

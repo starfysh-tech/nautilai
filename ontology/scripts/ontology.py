@@ -45,10 +45,21 @@ CARDINALITIES = {"many_to_many", "many_to_one", "one_to_many", "one_to_one"}
 TYPE_CHECKS = {
     "string": lambda v: isinstance(v, str),
     "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
     "boolean": lambda v: isinstance(v, bool),
     "array": lambda v: isinstance(v, list),
     "object": lambda v: isinstance(v, dict),
 }
+# The guidance revision: which version of the skill's guidance on what a correct map
+# contains an Area was last checked under (its `reviewed_guidance`). Revision 1 is every
+# map checked before revision 2 added side-path checks for Rules, stub limitations kept out
+# of Rules, seed-only states and simulated-by-design behavior.
+# Maintainers: bump GUIDANCE_REVISION and add a row to the "Guidance revisions" table in
+# skills/ontology/workflows/refresh.md whenever guidance changes what a correct map
+# contains, so refresh re-checks areas reviewed under the older guidance.
+GUIDANCE_REVISION = 2
+# An Area reviewed with no `reviewed_guidance` was checked under the first revision.
+FIRST_GUIDANCE_REVISION = 1
 # Never store secrets in a file agents read. Schemas may add to this list.
 DEFAULT_FORBIDDEN = ["password", "secret", "token", "api_key", "private_key", "credential"]
 # Link properties for schemas written before relations declared their own. Used only
@@ -1371,10 +1382,45 @@ def _uncovered_findings(g: Graph, questions: list[dict]) -> list[str]:
             for eid in candidates if not _is_covered(g, eid, answered)]
 
 
+def is_reviewed(e: dict) -> bool:
+    """An entity that holds a non-empty `reviewed` date."""
+    date = e["props"].get("reviewed")
+    return isinstance(date, str) and bool(date.strip())
+
+
+def guidance_revision_of(e: dict) -> int:
+    """The guidance revision an entity was last checked under: its `reviewed_guidance`, or
+    the first revision when it holds none (or a value that is not an integer)."""
+    value = e["props"].get("reviewed_guidance")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return FIRST_GUIDANCE_REVISION
+
+
+def behind_guidance(e: dict) -> bool:
+    """A reviewed Area last checked under an older guidance revision than the current one.
+    An unreviewed Area is not behind: refresh reviews it anyway."""
+    return e["type"] == "Area" and is_reviewed(e) and guidance_revision_of(e) < GUIDANCE_REVISION
+
+
+def areas_behind_guidance(g: Graph) -> list[dict]:
+    """Each reviewed Area behind the current guidance revision, with the revision it was
+    checked under, sorted by id."""
+    return [{"id": eid, "reviewed_guidance": guidance_revision_of(e)}
+            for eid, e in sorted(g.entities.items()) if behind_guidance(e)]
+
+
+def guidance_findings(g: Graph) -> list[str]:
+    """A warning for each reviewed Area checked under an older guidance revision."""
+    return [f"{a['id']}: checked under guidance revision {a['reviewed_guidance']}, current is "
+            f"{GUIDANCE_REVISION}; refresh re-checks it" for a in areas_behind_guidance(g)]
+
+
 def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[list[str], list[str]]:
     errors, warnings = _question_findings(g, questions)
     warnings += _orphan_findings(schema, g)
     warnings += _uncovered_findings(g, questions)
+    warnings += guidance_findings(g)
     return errors, warnings
 
 
@@ -1561,7 +1607,7 @@ def text_lint_findings(schema: dict, g: Graph) -> list[str]:
 # are review stamps. A term shorter than MIN_LISTED_TERM characters, or in text_lint_allow,
 # is never flagged.
 TERM_LIST_PROPS = ("aliases", "avoid", "distinct_from")
-TERM_SKIP_PROPS = frozenset(TERM_LIST_PROPS + ("reviewed", "reviewed_commit"))
+TERM_SKIP_PROPS = frozenset(TERM_LIST_PROPS + ("reviewed", "reviewed_commit", "reviewed_guidance"))
 MIN_LISTED_TERM = 3
 # The props of an Actor searched for its own aliases: naming itself by product elsewhere is fine.
 ACTOR_OWN_TEXT_PROPS = ("name", "summary")
@@ -1983,6 +2029,12 @@ def review_marker(e: dict) -> str:
     return f" (reviewed {' '.join(parts)})" if parts else ""
 
 
+def guidance_marker(e: dict) -> str:
+    """What summary appends to a reviewed Area's line when it was checked under an older
+    guidance revision: " [guidance 1 < 2]"; nothing otherwise."""
+    return f" [guidance {guidance_revision_of(e)} < {GUIDANCE_REVISION}]" if behind_guidance(e) else ""
+
+
 def _text_list(value) -> list[str]:
     """The non-empty strings in a list property; nothing when it is not a list."""
     return [x for x in value if isinstance(x, str) and x.strip()] if isinstance(value, list) else []
@@ -2035,7 +2087,7 @@ def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
         for e in items[:limit]:
             detail = _entity_detail(e)
             lines.append(f"- `{e['id']}` {label_of(e)}" + (f": {detail}" if detail else "")
-                         + availability_marker(e) + review_marker(e))
+                         + availability_marker(e) + review_marker(e) + guidance_marker(e))
         if len(items) > limit:
             lines.append(f"- … {len(items) - limit} more (`find --type {t}`)")
     return lines
@@ -2239,7 +2291,8 @@ def status(store: Store) -> dict:
     return {"exists": True, "dir": str(store.dir), "repo_root": str(store.repo_root), "shared": shared,
             "entities": len(g.entities), "relations": len(g.edges), "records": store.log_records,
             "types": sorted(schema["types"]),
-            "competency_questions": len(cq) if isinstance(cq, list) else 0}
+            "competency_questions": len(cq) if isinstance(cq, list) else 0,
+            "guidance_revision": GUIDANCE_REVISION, "areas_behind_guidance": areas_behind_guidance(g)}
 
 
 def graph_backups(store: Store) -> list[Path]:

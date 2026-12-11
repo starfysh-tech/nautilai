@@ -255,10 +255,11 @@ Processes, events, and decisions are not part of the skeleton. If a question see
 need a step flow, rewrite the question or mark it out of scope in step 8; do not add
 processes to answer it. The report in step 10 offers to add them one area at a time.
 
-Give each seeded Area a `reviewed` date of today and, in a git repo, a `reviewed_commit`
-of the current commit from `git rev-parse HEAD`, since setup is its first review
-(`"reviewed": "YYYY-MM-DD", "reviewed_commit": "<commit>"`). Give an unseeded Area
-neither, so refresh treats it as unreviewed. If the working tree has uncommitted changes,
+Give each seeded Area a `reviewed` date of today, in a git repo a `reviewed_commit`
+of the current commit from `git rev-parse HEAD`, and a `reviewed_guidance` of the
+`guidance_revision` that `ontology.py status` reports, since setup is its first review
+(`"reviewed": "YYYY-MM-DD", "reviewed_commit": "<commit>", "reviewed_guidance": <revision>`).
+Give an unseeded Area none of the three, so refresh treats it as unreviewed. If the working tree has uncommitted changes,
 say so in the report: the commit does not include them.
 
 **Modeling guidance:**

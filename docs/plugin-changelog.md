@@ -14,6 +14,17 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-12-11
+
+- **ontology**: a refresh test on a map built under older guidance kept a seed-only
+  state missing, because refresh only follows code changes and that area's code had not
+  changed. Guidance fixes never reached existing maps. Each Area now records the guidance
+  revision it was checked under (`reviewed_guidance`); `status`, `validate` and `summary`
+  show the areas behind the current revision, and
+  [refresh](../ontology/skills/ontology/workflows/refresh.md) runs a guidance pass on them
+  even when their code is unchanged. The plugin's own version could not carry this,
+  because all plugins share one linked release version.
+
 ## 2026-12-06
 
 - **ontology**: a refresh test on a map built from older code showed the drift check

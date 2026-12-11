@@ -234,6 +234,12 @@ mirrored into the skill directory; that mirror does not exist yet.
   commands, seed and demo data, imports, and simultaneous requests. A stub's limitation
   is never a Rule; it goes in the Capability's `summary`. A state only seed or demo data
   holds is recorded and marked so in the Concept's definition.
+- **Guidance revisions.** `status` reports `guidance_revision` and `areas_behind_guidance`:
+  reviewed Areas whose `reviewed_guidance` is lower or missing (missing counts as 1). Their
+  entries were checked under older guidance and can hold mistakes it allowed; `/ontology
+  refresh` re-checks them even when their code is unchanged. When you mark an Area
+  reviewed, set `reviewed_guidance` to the current revision with `reviewed` and
+  `reviewed_commit`.
 - **`summary` is the overview to read first.** It lists areas with their review, actors,
   concepts with definitions, aliases and avoided words, capabilities with availability
   markers, Rule statements, and the competency questions.

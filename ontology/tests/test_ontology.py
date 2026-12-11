@@ -1948,19 +1948,104 @@ class ReviewedCommitTests(SeededFixture, unittest.TestCase):
 
     def test_summary_shows_the_review_parts_present(self):
         line = "- `area:checkout` Checkout"
-        cases = [({"reviewed": "2026-12-05", "reviewed_commit": "1d94dd4c0ffee1234567890abcdef12345678901"},
-                  " (reviewed 2026-12-05 at 1d94dd4)"),
-                 ({"reviewed": "2026-12-05"}, " (reviewed 2026-12-05)"),
+        current = load_engine().GUIDANCE_REVISION
+        cases = [({"reviewed": "2026-12-05", "reviewed_commit": "1d94dd4c0ffee1234567890abcdef12345678901",
+                   "reviewed_guidance": current}, " (reviewed 2026-12-05 at 1d94dd4)"),
+                 ({"reviewed": "2026-12-05", "reviewed_guidance": current}, " (reviewed 2026-12-05)"),
                  ({"reviewed_commit": "1d94dd4"}, " (reviewed at 1d94dd4)"),
                  ({}, "")]
         for props, marker in cases:
             with self.subTest(props=props):
-                self.repo.ok("update", "--id", "area:checkout", "--unset", "reviewed,reviewed_commit")
+                self.repo.ok("update", "--id", "area:checkout", "--unset",
+                             "reviewed,reviewed_commit,reviewed_guidance")
                 if props:
                     self.repo.ok("update", "--id", "area:checkout", "--set", json.dumps(props))
                 text = self.repo.ok("summary")
                 self.assertIn(f"\n{line}{marker}\n", text)
                 self.assertIn("- `cap:place-order` Place order: A customer buys what is in their cart\n", text)
+
+
+REFRESH_MD = Path(__file__).resolve().parent.parent / "skills" / "ontology" / "workflows" / "refresh.md"
+
+
+class GuidanceRevisionTests(SeededFixture, unittest.TestCase):
+    """An Area's `reviewed_guidance` against the engine's GUIDANCE_REVISION."""
+    CURRENT = load_engine().GUIDANCE_REVISION
+
+    def set_area(self, props):
+        self.repo.ok("update", "--id", "area:checkout", "--unset", "reviewed,reviewed_commit,reviewed_guidance")
+        if props:
+            self.repo.ok("update", "--id", "area:checkout", "--set", json.dumps(props))
+
+    def guidance_warnings(self):
+        return [w for w in self.repo.ok("validate")["warnings"] if "guidance revision" in w]
+
+    def test_template_declares_an_integer_reviewed_guidance(self):
+        prop = json.loads(TEMPLATE.read_text())["types"]["Area"]["properties"]["reviewed_guidance"]
+        self.assertEqual(prop["type"], "integer")
+        self.assertIn("guidance revision", prop["description"])
+        self.repo.fails("update", "--id", "area:checkout", "--set", '{"reviewed_guidance":"2"}')
+        self.repo.fails("update", "--id", "area:checkout", "--set", '{"reviewed_guidance":1.5}')
+        self.repo.fails("update", "--id", "area:checkout", "--set", '{"reviewed_guidance":true}')
+
+    def test_status_reports_the_revision_and_the_areas_behind_it(self):
+        self.repo.ok("add", "--type", "Area", "--props",
+                     json.dumps({"name": "Catalog", "responsibility": "Lists what is for sale",
+                                 "reviewed": "2026-12-01", "reviewed_guidance": self.CURRENT}))
+        self.repo.ok("add", "--type", "Area", "--props", '{"name":"Returns","responsibility":"Takes goods back"}')
+        status = self.repo.ok("status")
+        self.assertEqual(status["guidance_revision"], self.CURRENT)
+        self.assertEqual(status["areas_behind_guidance"], [])
+        self.set_area({"reviewed": "2026-12-01"})
+        self.assertEqual(self.repo.ok("status")["areas_behind_guidance"],
+                         [{"id": "area:checkout", "reviewed_guidance": 1}])
+
+    def test_validate_warns_for_a_reviewed_area_behind(self):
+        expected = [f"area:checkout: checked under guidance revision 1, current is {self.CURRENT}; "
+                    "refresh re-checks it"]
+        cases = [({"reviewed": "2026-12-01"}, expected),
+                 ({"reviewed": "2026-12-01", "reviewed_guidance": 1}, expected),
+                 ({"reviewed": "2026-12-01", "reviewed_guidance": self.CURRENT}, []),
+                 ({}, []),
+                 ({"reviewed_guidance": 1}, [])]
+        for props, warnings in cases:
+            with self.subTest(props=props):
+                self.set_area(props)
+                self.assertEqual(self.guidance_warnings(), warnings)
+
+    def test_a_write_reports_the_warning_only_when_it_introduces_it(self):
+        out = self.repo.ok("update", "--id", "area:checkout", "--set", '{"reviewed":"2026-12-01"}')
+        self.assertEqual([w for w in out["warnings"] if "guidance revision" in w],
+                         [f"area:checkout: checked under guidance revision 1, current is {self.CURRENT}; "
+                          "refresh re-checks it"])
+        out = self.repo.ok("update", "--id", "term:order", "--set", '{"definition":"A request to buy"}')
+        self.assertFalse([w for w in out["warnings"] if "guidance revision" in w])
+
+    def test_summary_marks_an_area_behind(self):
+        line = "- `area:checkout` Checkout (reviewed 2026-12-01)"
+        cases = [({"reviewed": "2026-12-01"}, f"{line} [guidance 1 < {self.CURRENT}]"),
+                 ({"reviewed": "2026-12-01", "reviewed_guidance": self.CURRENT}, line),
+                 ({}, "- `area:checkout` Checkout")]
+        for props, expected in cases:
+            with self.subTest(props=props):
+                self.set_area(props)
+                self.assertIn(f"\n{expected}\n", self.repo.ok("summary"))
+
+    def test_upgrade_schema_offers_reviewed_guidance(self):
+        edit_schema(self.repo, lambda s: s["types"]["Area"]["properties"].pop("reviewed_guidance"))
+        self.repo.fails("update", "--id", "area:checkout", "--set", '{"reviewed_guidance":2}')
+        self.assertEqual(self.repo.ok("upgrade-schema")["added"]["properties"], {"Area": ["reviewed_guidance"]})
+        self.assertTrue(self.repo.ok("upgrade-schema", "--apply")["valid"])
+        self.repo.ok("update", "--id", "area:checkout", "--set", '{"reviewed_guidance":2}')
+
+    def test_refresh_table_lists_the_current_revision(self):
+        text = REFRESH_MD.read_text(encoding="utf-8")
+        self.assertIn("### Guidance revisions", text)
+        table = text.split("### Guidance revisions", 1)[1].split("\n#", 1)[0]
+        revisions = [int(row.split("|")[1]) for row in table.splitlines()
+                     if row.startswith("|") and row.split("|")[1].strip().isdigit()]
+        self.assertTrue(revisions)
+        self.assertEqual(max(revisions), self.CURRENT)
 
 
 class ListedTermTests(SeededFixture, unittest.TestCase):

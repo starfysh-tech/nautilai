@@ -17,7 +17,8 @@
         "responsibility": {"type": "string"},
         "summary": {"type": "string"},
         "reviewed": {"type": "string", "description": "When this area was last reviewed against the code, as a date (YYYY-MM-DD)"},
-        "reviewed_commit": {"type": "string", "description": "The code revision this area was last checked against (a commit id), set together with reviewed"}
+        "reviewed_commit": {"type": "string", "description": "The code revision this area was last checked against (a commit id), set together with reviewed"},
+        "reviewed_guidance": {"type": "integer", "description": "The guidance revision this area was last checked under (a whole number, from status), set together with reviewed and reviewed_commit"}
       }
     },
     "Actor": {
