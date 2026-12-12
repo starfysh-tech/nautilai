@@ -85,7 +85,8 @@ read the code and re-check what those rows added:
 
 - the area's Rules,
 - the `states` and definitions of the Concepts its Capabilities change or read,
-- its Capabilities and their `availability`.
+- its Capabilities and their `availability`,
+- the expected answers that each defect in the area touches.
 
 Use the matching rows of the finding table in step 5, with the same approvals: any
 change to a Rule needs the user's OK. Do not re-check what the rows do not cover; the
@@ -98,6 +99,7 @@ area's code is unchanged, so the rest of its review still holds.
 | 1 | Every map checked before revision 2. An area with `reviewed` but no `reviewed_guidance` was checked under revision 1 |
 | 2 | Each Rule is checked against side paths: maintenance and admin commands, seed and demo data, imports, and two simultaneous requests. A limitation that exists only because a Capability is not `available` is never a Rule; it goes in the Capability's `summary`. A Concept state that only seed or demo data holds is recorded in `states` and marked so in the definition. Behavior simulated on purpose, and a real record whose outside outcome is fake, are judgment calls for the user, presented with tradeoffs |
 | 3 | A defect in a check the code makes (a race, a crash skipping a cleanup, an input format that slips past) no longer narrows a Rule: the Rule stays the promise, each expected answer it touches says what the code does, and the report lists the bug. Only a path built to bypass the check narrows a Rule. Each Rule is checked against each input format it covers and against exits other than a clean one, and every new or changed Rule is checked against the side paths the map already records |
+| 4 | A Rule states the outcome the product promises, not the check that enforces it: a statement that says what the code checks on each request ("creating a link refuses an address already in use") is a Rule narrowed around a defect, so it is reworded as the outcome and the defect stays a bug. Every defect found, whether it breaks a Rule or not, goes into each expected answer it touches and into an entry in that answer's `answered_by`, not only into the report. Setup's report lists the side-path checks for each Rule separately |
 
 When you finish an area's guidance pass, collect the same `update` that step 5 collects
 at the end of a review: `reviewed`, `reviewed_commit` and `reviewed_guidance`. Apply the
@@ -148,6 +150,8 @@ an agent could mistake it for something destructive or for another Capability.
 | Entry that serves no question | Ask the user whether a question is missing or the entry should go |
 | Rule that claims more than the code delivers | Show the Rule and the code; propose a narrower scope ("at the same branch", "for the same account") and ask |
 | Rule that a maintenance or admin command, seed or demo data, an import, or two simultaneous requests breaks | Check each Rule in the area against the checklist in setup step 7. A path built to bypass the check: show the Rule and the path, propose a scope that holds ("every action in the product") and ask, and list the exception in the report. A defect in a check the code makes: keep the Rule, make each expected answer it touches say what the code does, and list the defect as a bug |
+| Rule whose statement says what the code checks on each request ("X refuses Y", "each save checks Z") instead of the outcome it promises | Show the Rule and propose the outcome ("no two links on the same domain share an address"); on the user's OK, collect an `update`. If a defect breaks the check, keep it in the report as a bug and in the expected answers it touches |
+| Defect found in this refresh, whether it breaks a Rule or not | Find each question whose `expected` answer it touches (`questions list`). Write what the code does into that answer and into an entry in its `answered_by` (step 6). A defect listed only in the report is not in the map |
 | Rule written or changed in this refresh that a side path already recorded in the map breaks | Before applying any batch, check each new or changed Rule against every side path the map already records, such as a reset or import described in a Capability's `summary`. A new Rule that contradicts the map's own text is a finding |
 | Rule that states a limitation that exists only because a Capability is `stubbed`, `built_not_reachable` or `planned` | Ask the user, then move the limitation into the Capability's `summary` and narrow the Rule to the promise the product means to keep, or remove it, as `SKILL.md` describes |
 | Rule that states a physical or outside limit the system cannot break, or a fact no believable change to the system could break | Ask the user, then move it into the definition of the Concept it limits and remove the Rule |
@@ -211,6 +215,10 @@ or stop, failure partway through, repeats and duplicates, empty input), and list
 for behavior no one asks for, such as a starter catalog restored at launch. If the code's edge behavior is a
 bug against the intent, write the actual behavior and list the gap in the report.
 
+Then take each defect this refresh found, in step 4, step 5 or here. For each question
+whose answer it touches, write what the code does into the `expected` answer and into an
+entry in its `answered_by`, as above. A defect only in the report is not in the map.
+
 Where the entries that answer a question moved, propose the new ids with
 `questions update --n <N> --answered-by <id,id>`. For an `[open]` question, fill the gap
 if the code supports it, or ask the user whether to mark it out of scope
@@ -235,7 +243,8 @@ changed `expected` answer and any edge-behavior gap, the clauses added to entrie
 `answered_by` so the map states each answer, the entry points dismissed with their
 reasons, the questions revised with their evidence, the product-doc promises and
 never-entered states left for the user to confirm, the side paths that Rules were scoped
-around, each area that got a guidance pass with the guidance revision it moved from and
+around, each defect found with the questions whose expected answers now state it (or "no
+question touches it"), each Rule reworded from a check to the outcome it promises, each area that got a guidance pass with the guidance revision it moved from and
 what the pass changed (or that it changed nothing), the test for each Rule in the reviewed areas (with `file:line`, or
 "no test found"), which areas were marked reviewed, which areas were anchored on a date instead of a
 commit, which areas were left unreviewed, and the

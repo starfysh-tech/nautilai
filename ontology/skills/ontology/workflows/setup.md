@@ -388,7 +388,18 @@ digits needs an explicit `"id"`. Relate what you found with the relations
      lists the defect as a bug. A promise the code never checks at all is not a Rule;
      it is a known bug for the report.
 
-   Record, for the report, which of these you checked each Rule against. Narrow a Rule's scope to what the code supports,
+   Record the checks per Rule for the report, one entry for each Rule: its id, then each
+   of the five checks above with its result: holds, scoped (the bypass path), defect (the
+   bug), or not applicable (why). One line that covers every Rule does not meet this;
+   each Rule gets its own entry, however many Rules there are.
+
+   Check each statement's wording. A Rule states the outcome the product promises, not the
+   check that enforces it (see `SKILL.md`). A statement that says what the code checks on
+   each request, such as "creating a link refuses an address already in use", narrows the
+   Rule around any defect in that check. Reword it as the outcome ("no two links on the
+   same domain share an address") and keep the defect as a bug.
+
+   Narrow a Rule's scope to what the code supports,
    reword it, or move it to the uncertain list. Then name a believable change to the
    system that would break it and still compile; if you cannot, the Rule is a fact or
    a constraint of the world, so move it into its Concept's definition. When you
@@ -486,7 +497,10 @@ Check that the map answers what it was built for.
      launch or on an empty list, brings data back
 
    If the code's behavior on an edge is a bug against the intent, write the actual
-   behavior in `expected` and list the gap in the report. When the answer mentions a
+   behavior in `expected` and list the gap in the report. Do the same for every defect
+   found in steps 6 and 7: find each question whose answer it touches, write what the
+   code does into that `expected` answer and into an entry in its `answered_by`. A defect
+   listed only in the report is not in the map. When the answer mentions a
    Capability that is not `available`, say so in the answer, and describe a stubbed
    outcome as what it is ("confirms the order without recording a payment"). Record it with
    `ontology.py questions update --n <N> --answered-by <id,id> --expected "<answer>"
@@ -554,7 +568,10 @@ Run `ontology.py summary` and `ontology.py validate`. Tell the user:
   for the user to confirm, and the states that nothing enters, not even seed data
 - each Rule scoped in step 7 because a side path breaks it, with that side path
 - each Rule kept despite a defect that breaks it, with the defect as a bug
-- for each Rule, the checks from step 7 it was confirmed against
+- each defect, with the questions whose expected answers now state it, or "no question
+  touches it"
+- the per-Rule checks from step 7: one entry for each Rule, with the result of each of
+  the five checks. One line that covers every Rule does not meet this
 - the `validate` warnings left after step 8, and what you did about each
 - each intent the user stated that the code breaks, as a known bug
 - the merges made (with anything a forced merge dropped) and the uncertain candidates

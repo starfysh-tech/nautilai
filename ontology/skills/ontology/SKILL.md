@@ -101,7 +101,19 @@ Rule as the promise, make every expected answer it touches say what the code act
 does, and report the defect as a bug. Narrowing a Rule around a defect teaches an agent
 to preserve the bug. Check each Rule against maintenance commands and scripts, seed and
 demo data, imports, each input format it covers, simultaneous requests, and exits other
-than a clean one before you write it. A promise
+than a clean one before you write it.
+
+A Rule states the outcome the product promises, not the check that enforces it. "No two
+links on the same domain share a short address" is the promise. "Creating a link refuses
+a short address another link already uses" describes the check, and it stays true while
+two simultaneous requests both pass the check and create duplicates. A Rule written as
+what the code checks on each request, such as "X refuses Y" or "each save checks Z", is a
+Rule narrowed around a defect: reword it as the outcome and keep the defect in the
+report as a bug.
+
+Every defect you find, whether it breaks a Rule or not, goes into each expected answer it
+touches and into an entry that answer lists in `answered_by`. A defect that is only in
+your report is not in the map, and the next agent repeats the mistake. A promise
 in a product document in the repo that the code does not keep also goes in your report,
 as a candidate for the user to confirm.
 

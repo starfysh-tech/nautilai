@@ -16,6 +16,15 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ## 2026-12-11
 
+- **ontology**: validation runs on two outside repos under guidance revision 3 found
+  three gaps. A Rule worded as the check the code makes ("creating a link refuses an
+  address in use") stayed true under a race, so the guidance pass kept a Rule narrowed
+  around the bug. Defects found during a refresh reached the report but not the expected
+  answers, so the map still gave the old answer. A setup report covered every Rule's
+  side-path checks in one line. Rules now state the outcome they promise, every defect
+  goes into each expected answer it touches, and setup lists the checks per Rule.
+  Guidance revision 4, so refresh re-checks maps built under revision 3.
+  ([refresh](../ontology/skills/ontology/workflows/refresh.md))
 - **ontology**: two test runs wrote Rules that a race or a crash breaks. Narrowing each
   Rule to make it true would have taught agents to preserve the bug, as stub
   limitations did before. A defect in a check the code makes now keeps the Rule, with

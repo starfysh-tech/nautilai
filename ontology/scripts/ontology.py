@@ -58,7 +58,7 @@ TYPE_CHECKS = {
 # Maintainers: bump GUIDANCE_REVISION and add a row to the "Guidance revisions" table in
 # skills/ontology/workflows/refresh.md whenever guidance changes what a correct map
 # contains, so refresh re-checks areas reviewed under the older guidance.
-GUIDANCE_REVISION = 3
+GUIDANCE_REVISION = 4
 # An Area reviewed with no `reviewed_guidance` was checked under the first revision.
 FIRST_GUIDANCE_REVISION = 1
 # Never store secrets in a file agents read. Schemas may add to this list.
