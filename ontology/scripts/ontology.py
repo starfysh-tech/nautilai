@@ -45,10 +45,22 @@ CARDINALITIES = {"many_to_many", "many_to_one", "one_to_many", "one_to_one"}
 TYPE_CHECKS = {
     "string": lambda v: isinstance(v, str),
     "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
     "boolean": lambda v: isinstance(v, bool),
     "array": lambda v: isinstance(v, list),
     "object": lambda v: isinstance(v, dict),
 }
+# The guidance revision: which version of the skill's guidance on what a correct map
+# contains an Area was last checked under (its `reviewed_guidance`). Revision 1 is every
+# map checked before revision 2 added side-path checks for Rules, stub limitations kept out
+# of Rules, seed-only states and simulated-by-design behavior. Revision 3 keeps a Rule a
+# defect breaks, narrowing only for paths built to bypass the check.
+# Maintainers: bump GUIDANCE_REVISION and add a row to the "Guidance revisions" table in
+# skills/ontology/workflows/refresh.md whenever guidance changes what a correct map
+# contains, so refresh re-checks areas reviewed under the older guidance.
+GUIDANCE_REVISION = 4
+# An Area reviewed with no `reviewed_guidance` was checked under the first revision.
+FIRST_GUIDANCE_REVISION = 1
 # Never store secrets in a file agents read. Schemas may add to this list.
 DEFAULT_FORBIDDEN = ["password", "secret", "token", "api_key", "private_key", "credential"]
 # Link properties for schemas written before relations declared their own. Used only
@@ -621,6 +633,8 @@ def check_link(schema: dict, g: Graph, src: str, rel: str, dst: str, new: bool,
             errors.append(f"{label}: entity '{eid}' does not exist")
     if errors:
         return errors
+    if src == dst:
+        return [f"{label}: an entity cannot link to itself"]
     rdef = schema["relations"].get(rel)
     if rdef is None:
         if schema.get("strict", True):
@@ -630,8 +644,8 @@ def check_link(schema: dict, g: Graph, src: str, rel: str, dst: str, new: bool,
     errors.extend(_link_endpoint_errors(g, src, rel, dst, rdef, label))
     errors.extend(_link_cardinality_errors(g, src, rel, dst, rdef, label))
     # A path dst ->* src never needs the edge src -> dst itself, so this holds whether
-    # or not the edge is already in g.
-    if cycles and rdef.get("acyclic") and (src == dst or (new and g.reaches(dst, src, rel))):
+    # or not the edge is already in g. A self-link was refused above.
+    if cycles and rdef.get("acyclic") and new and g.reaches(dst, src, rel):
         errors.append(f"{label}: would create a cycle in acyclic relation '{rel}'")
     errors.extend(check_link_props(schema, rel, rdef, props, label))
     errors.extend(check_state(schema, g, label, dst, props))
@@ -1008,10 +1022,23 @@ def _apply_link(schema: dict, g: Graph, op: dict, ts: str) -> tuple[list[dict], 
     errs = check_link(schema, g, src, rel, dst, new=not exists, props=props)
     if errs:
         raise OntologyError("; ".join(errs))
-    if exists and g.edges[key]["props"] == props:
-        return [], {"exists": edge_label(*key)}
     rec = {"op": "link", "from": src, "rel": rel, "to": dst, "props": props, "ts": ts}
-    return [rec], {"updated" if exists else "linked": edge_label(*key)}
+    if not exists:
+        return [rec], {"linked": edge_label(*key)}
+    old = g.edges[key]["props"]
+    if old == props:
+        return [], {"exists": edge_label(*key)}
+    if not old:
+        return [rec], {"updated": edge_label(*key)}
+    return [rec], {"updated": edge_label(*key), "replaced_props": old}
+
+
+def op_warnings(result: dict) -> list[str]:
+    """Warnings one op's result carries: a link whose earlier props it replaced."""
+    if "replaced_props" not in result:
+        return []
+    return [f"{result['updated']}: replaced the link's earlier props {json.dumps(result['replaced_props'])}; "
+            "one link holds one set of props"]
 
 
 def _apply_unlink(g: Graph, op: dict, ts: str) -> tuple[list[dict], dict]:
@@ -1076,7 +1103,7 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
         questions = store.raw_schema().get("competency_questions")
         # A write reports only the warnings it introduces; validate reports them all.
         before = set(graph_warnings(schema, g, questions))
-        records, results, errors = [], [], []
+        records, results, errors, warnings = [], [], [], []
         for i, op in enumerate(ops):
             kind = op["op"]
             ts = now()
@@ -1092,6 +1119,7 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
                 result["questions_updated"] = retarget_questions(questions, op[old_key],
                                                                  op[new_key] if new_key else None)
             results.append(result)
+            warnings += op_warnings(result)
             for r in recs:
                 g.replay(r)
                 records.append(r)
@@ -1099,7 +1127,7 @@ def apply_ops(store: Store, ops: list, dry_run: bool = False) -> dict:
             raise OntologyError("batch rejected, nothing written:\n  " + "\n  ".join(errors))
         # Checked on the graph as it stands after the batch, dry run or not, less any
         # warning that already held before it.
-        warnings = [w for w in graph_warnings(schema, g, questions) if w not in before]
+        warnings += [w for w in graph_warnings(schema, g, questions) if w not in before]
         if not dry_run:
             store.append(records)
             if any(res.get("questions_updated") for res in results):
@@ -1328,31 +1356,72 @@ def _orphan_findings(schema: dict, g: Graph) -> list[str]:
     return warnings
 
 
+def _is_covered(g: Graph, eid: str, answered: set[str]) -> bool:
+    """In an answered_by, one hop from an entity that is, or in an area (or an ancestor of
+    one, as `rules --id` walks them) that a rule in an answered_by constrains."""
+    if eid in answered:
+        return True
+    near = {e["to"] for e in g.out_edges(eid)} | {e["from"] for e in g.in_edges(eid)}
+    if near & answered:
+        return True
+    return any(e["from"] in answered for area in _part_of_chain(g, eid) for e in g.in_edges(area, "constrains"))
+
+
 def _uncovered_findings(g: Graph, questions: list[dict]) -> list[str]:
-    """Concept/Capability/Rule entities no competency question reaches within one hop."""
+    """Concept/Capability/Rule entities no competency question reaches within one hop or
+    through a rule on their area."""
     answered = {eid for q in questions for eid in q["answered_by"] if eid in g.entities}
     covered_types = ("Concept", "Capability", "Rule")
     candidates = sorted(eid for eid, e in g.entities.items() if e["type"] in covered_types)
     if not answered:
         if candidates and questions:
             return [f"no competency question has answered_by, so coverage of {len(candidates)} "
-                    "Concept/Capability/Rule entities is unchecked"]
+                    "Concept/Capability/Rule entities is unchecked (expected before questions are answered)"]
         return []
-    warnings = []
-    for eid in candidates:
-        if eid in answered:
-            continue
-        near = {e["to"] for e in g.out_edges(eid)} | {e["from"] for e in g.in_edges(eid)}
-        if not near & answered:
-            warnings.append(f"{eid}: not covered by any competency question "
-                            "(not in an answered_by, nor one hop from an entity that is)")
-    return warnings
+    return [f"{eid}: not covered by any competency question (not in an answered_by, nor one hop "
+            "from an entity that is, nor in an area constrained by a rule that is)"
+            for eid in candidates if not _is_covered(g, eid, answered)]
+
+
+def is_reviewed(e: dict) -> bool:
+    """An entity that holds a non-empty `reviewed` date."""
+    date = e["props"].get("reviewed")
+    return isinstance(date, str) and bool(date.strip())
+
+
+def guidance_revision_of(e: dict) -> int:
+    """The guidance revision an entity was last checked under: its `reviewed_guidance`, or
+    the first revision when it holds none (or a value that is not an integer)."""
+    value = e["props"].get("reviewed_guidance")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return FIRST_GUIDANCE_REVISION
+
+
+def behind_guidance(e: dict) -> bool:
+    """A reviewed Area last checked under an older guidance revision than the current one.
+    An unreviewed Area is not behind: refresh reviews it anyway."""
+    return e["type"] == "Area" and is_reviewed(e) and guidance_revision_of(e) < GUIDANCE_REVISION
+
+
+def areas_behind_guidance(g: Graph) -> list[dict]:
+    """Each reviewed Area behind the current guidance revision, with the revision it was
+    checked under, sorted by id."""
+    return [{"id": eid, "reviewed_guidance": guidance_revision_of(e)}
+            for eid, e in sorted(g.entities.items()) if behind_guidance(e)]
+
+
+def guidance_findings(g: Graph) -> list[str]:
+    """A warning for each reviewed Area checked under an older guidance revision."""
+    return [f"{a['id']}: checked under guidance revision {a['reviewed_guidance']}, current is "
+            f"{GUIDANCE_REVISION}; refresh re-checks it" for a in areas_behind_guidance(g)]
 
 
 def coverage_findings(schema: dict, g: Graph, questions: list[dict]) -> tuple[list[str], list[str]]:
     errors, warnings = _question_findings(g, questions)
     warnings += _orphan_findings(schema, g)
     warnings += _uncovered_findings(g, questions)
+    warnings += guidance_findings(g)
     return errors, warnings
 
 
@@ -1495,34 +1564,154 @@ def code_snippets(text: str) -> tuple[tuple[str, str], ...]:
     return tuple(found)
 
 
+def lint_allow(schema: dict) -> set[str]:
+    """The schema's `text_lint_allow` terms, trimmed and lowercased; a term listed there is
+    never flagged by a free-text check."""
+    allow = schema.get("text_lint_allow", [])
+    return {a.strip().lower() for a in allow if isinstance(a, str)} if isinstance(allow, list) else set()
+
+
+def free_texts(g: Graph):
+    """Every free-text value in the graph as (where, owner, prop, text): each string property
+    and string array item, on entities (owner is the entity id) and on link props (owner is
+    None). Sorted, so warnings come out in a stable order."""
+    for eid, e in sorted(g.entities.items()):
+        for name, value in e["props"].items():
+            for text in _text_values(value):
+                yield eid, eid, name, text
+    for key in sorted(g.edges):
+        for name, value in g.edges[key]["props"].items():
+            for text in _text_values(value):
+                yield edge_label(*key), None, name, text
+
+
 def text_lint_findings(schema: dict, g: Graph) -> list[str]:
     """Warnings for free-text values (string properties, string items of arrays, on entities
     and on link props) that look like code. See TEXT_LINT_PATTERNS."""
-    allow = schema.get("text_lint_allow", [])
-    allow = {a.strip().lower() for a in allow if isinstance(a, str)} if isinstance(allow, list) else set()
-
-    def scan(where: str, props: dict) -> list[str]:
-        out = []
-        for name, value in props.items():
-            seen = set()
-            for text in _text_values(value):
-                for kind, snippet in code_snippets(text):
-                    if snippet.lower() in allow or snippet in seen:
-                        continue
-                    seen.add(snippet)
-                    out.append(f"{where}: '{name}' looks like code ({kind}: {snippet!r}); the map records "
-                               "behavior in domain words (if it is a domain word, add it to text_lint_allow)")
-        return out
-
+    allow = lint_allow(schema)
     warnings = []
+    seen: set[tuple[str, str, str]] = set()
+    for where, _, name, text in free_texts(g):
+        for kind, snippet in code_snippets(text):
+            if snippet.lower() in allow or (where, name, snippet) in seen:
+                continue
+            seen.add((where, name, snippet))
+            warnings.append(f"{where}: '{name}' looks like code ({kind}: {snippet!r}); the map records "
+                            "behavior in domain words (if it is a domain word, add it to text_lint_allow)")
+    return warnings
+
+
+# The listed-term checks: words the map keeps in a list, found again in free text. A Concept's
+# `avoid` words are banned synonyms; an Actor's `aliases` are outside systems' product or
+# vendor names. Each warns when such a term appears, as a whole word and case-insensitively,
+# in another free-text value. The lists themselves (TERM_LIST_PROPS) are never searched, nor
+# are review stamps. A term shorter than MIN_LISTED_TERM characters, or in text_lint_allow,
+# is never flagged.
+TERM_LIST_PROPS = ("aliases", "avoid", "distinct_from")
+TERM_SKIP_PROPS = frozenset(TERM_LIST_PROPS + ("reviewed", "reviewed_commit", "reviewed_guidance"))
+MIN_LISTED_TERM = 3
+# The props of an Actor searched for its own aliases: naming itself by product elsewhere is fine.
+ACTOR_OWN_TEXT_PROPS = ("name", "summary")
+
+
+def term_key(text: str) -> str:
+    """A term as compared: lowercased, inner whitespace collapsed to one space."""
+    return " ".join(text.lower().split())
+
+
+@functools.lru_cache(maxsize=64)
+def terms_regex(keys: tuple[str, ...]) -> re.Pattern:
+    """One pattern matching any of `keys` as a whole word, case-insensitively, longest first."""
+    alts = [r"\s+".join(re.escape(w) for w in k.split()) for k in sorted(keys, key=lambda k: (-len(k), k))]
+    return re.compile(r"(?<!\w)(?:" + "|".join(alts) + r")(?!\w)", re.IGNORECASE)
+
+
+def listed_terms(schema: dict, g: Graph, prop: str, etype: str | None = None) -> dict[str, list[tuple[str, str]]]:
+    """term key -> [(term as written, owning entity id)] for the string items of each entity's
+    `prop` list (only entities of `etype`, when given, and only types that declare `prop`),
+    leaving out short terms and those in text_lint_allow."""
+    allow = lint_allow(schema)
+    found: dict[str, list[tuple[str, str]]] = {}
     for eid, e in sorted(g.entities.items()):
-        warnings += scan(eid, e["props"])
-    for key in sorted(g.edges):
-        warnings += scan(edge_label(*key), g.edges[key]["props"])
+        if (etype and e["type"] != etype) or prop not in _type_pdefs(schema, e["type"]):
+            continue
+        value = e["props"].get(prop)
+        for t in _text_values(value) if isinstance(value, list) else []:
+            key = term_key(t)
+            if len(key) >= MIN_LISTED_TERM and key not in allow and (t.strip(), eid) not in found.get(key, []):
+                found.setdefault(key, []).append((t.strip(), eid))
+    return found
+
+
+def enum_props(schema: dict) -> frozenset[str]:
+    """The names of properties that take a fixed set of values (an `enum`) on any type, such as
+    an Actor's `kind`: their values are the schema's words, not free text."""
+    return frozenset(name for tdef in schema.get("types", {}).values() if isinstance(tdef, dict)
+                     for name, pdef in tdef.get("properties", {}).items()
+                     if isinstance(pdef, dict) and "enum" in pdef)
+
+
+def term_mentions(schema: dict, g: Graph, terms: dict[str, list[tuple[str, str]]]):
+    """Each (where, owner, prop, term key) where a listed term appears in free text, once per
+    value. Skips the term lists, review stamps and enum values, and a name that is exactly the
+    term (the vocabulary check reports that one)."""
+    if not terms:
+        return
+    rx = terms_regex(tuple(sorted(terms)))
+    skip = TERM_SKIP_PROPS | enum_props(schema)
+    for where, owner, name, text in free_texts(g):
+        if name in skip:
+            continue
+        keys = dict.fromkeys(term_key(m.group(0)) for m in rx.finditer(text))
+        for key in keys:
+            if not (name in NAME_PROPS and term_key(text) == key):
+                yield where, owner, name, key
+
+
+def avoided_word_findings(schema: dict, g: Graph) -> list[str]:
+    """Warns when a word in a Concept's `avoid` list (a banned synonym) is used in free text."""
+    terms = listed_terms(schema, g, "avoid")
+    warnings = []
+    for where, _, name, key in term_mentions(schema, g, terms):
+        for word, cid in terms[key]:
+            warnings.append(f"{where}: '{name}' uses {word!r}, which {cid} lists in avoid (a banned synonym); "
+                            f"use {cid}'s name or an alias (if the word is right here, add it to text_lint_allow)")
+    return warnings
+
+
+def _without_role_words(g: Graph, terms: dict[str, list[tuple[str, str]]]) -> dict[str, list[tuple[str, str]]]:
+    """Drops an alias that is a word of its own Actor's name, such as "Provider" on "Contact
+    provider": it names the role, not a product, so finding it in text is no vendor leak."""
+    kept: dict[str, list[tuple[str, str]]] = {}
+    for key, owners in terms.items():
+        rx = terms_regex((key,))
+        rest = [(w, aid) for w, aid in owners if not rx.search(str(g.entities[aid]["props"].get("name", "")))]
+        if rest:
+            kept[key] = rest
+    return kept
+
+
+def outside_name_findings(schema: dict, g: Graph) -> list[str]:
+    """Warns when an Actor's alias (an outside system's product or vendor name) appears in the
+    free text of another entity or link, or in that Actor's own name or summary."""
+    terms = _without_role_words(g, listed_terms(schema, g, "aliases", "Actor"))
+    warnings = []
+    for where, owner, name, key in term_mentions(schema, g, terms):
+        for word, aid in terms[key]:
+            if owner == aid and name not in ACTOR_OWN_TEXT_PROPS:
+                continue
+            warnings.append(f"{where}: '{name}' names {word!r}, an alias of {aid}; name an outside system by its "
+                            "role, and keep product or vendor names in the Actor's aliases (if it is an approved "
+                            "domain term, add it to text_lint_allow)")
     return warnings
 
 
 # ---------------------------------------------------------------- validate
+
+def _acyclic_children(g: Graph, node: str, rel: str):
+    """The targets of node's `rel` edges, sorted, leaving out a self-link (check_link reports it)."""
+    return iter(sorted(e["to"] for e in g.out_edges(node, rel) if e["to"] != node))
+
 
 def acyclic_violations(g: Graph, rel: str) -> list[str]:
     """One pass over a relation: every edge that closes a cycle."""
@@ -1533,7 +1722,7 @@ def acyclic_violations(g: Graph, rel: str) -> list[str]:
         if color.get(root):
             continue
         color[root] = 1
-        stack = [(root, iter(sorted(e["to"] for e in g.out_edges(root, rel))))]
+        stack = [(root, _acyclic_children(g, root, rel))]
         while stack:
             node, children = stack[-1]
             nxt = next(children, None)
@@ -1546,7 +1735,7 @@ def acyclic_violations(g: Graph, rel: str) -> list[str]:
                 errors.append(f"{edge_label(node, rel, nxt)}: closes a cycle in acyclic relation '{rel}'")
             elif state is None:
                 color[nxt] = 1
-                stack.append((nxt, iter(sorted(e["to"] for e in g.out_edges(nxt, rel)))))
+                stack.append((nxt, _acyclic_children(g, nxt, rel)))
     return errors
 
 
@@ -1615,7 +1804,8 @@ def validate_all(store: Store) -> tuple[list[str], list[str]]:
 
 
 def lint_findings(schema: dict, g: Graph) -> list[str]:
-    return vocabulary_findings(schema, g) + text_lint_findings(schema, g)
+    return (vocabulary_findings(schema, g) + text_lint_findings(schema, g) + avoided_word_findings(schema, g)
+            + outside_name_findings(schema, g))
 
 
 def graph_warnings(schema: dict, g: Graph, raw_questions) -> list[str]:
@@ -1721,6 +1911,11 @@ def _rule_concepts(g: Graph, eid: str) -> list[str]:
     return concepts
 
 
+def _touching_capabilities(g: Graph, eid: str) -> list[str]:
+    """The ids of the entities that change or read `eid` (its capabilities), sorted by id."""
+    return sorted({e["from"] for rel in RULE_CONCEPT_RELS for e in g.in_edges(eid, rel)})
+
+
 def _part_of_chain(g: Graph, eid: str) -> list[str]:
     """The entity's part_of area, that area's, and so on (first parent by id; stops at a cycle)."""
     chain: list[str] = []
@@ -1738,10 +1933,13 @@ def _part_of_chain(g: Graph, eid: str) -> list[str]:
 def rules_for(store: Store, eid: str) -> list[dict]:
     """Every rule that applies to an entity: rules that constrain it directly or one of its
     is_a ancestors, rules on the concepts it changes or reads and on their is_a ancestors,
-    and rules on its part_of area and that area's ancestors. Each rule is listed once, under
-    the nearest path (`via`: "direct", or the ancestor, concept or area id the rule
-    constrains), in this order: direct, the entity's ancestors, its concepts, their
-    ancestors, its areas."""
+    rules on its part_of area and that area's ancestors, rules on the capabilities that
+    change or read it, and rules on those capabilities' part_of areas and their ancestors.
+    Each rule is listed once, under the nearest path (`via`: "direct", or the ancestor,
+    concept, area or capability id the rule constrains), in this order: direct, the
+    entity's ancestors, its concepts, their ancestors, its areas, the capabilities that
+    change or read it (by id), then each of those capabilities' areas (capabilities by id,
+    each one's areas nearest first)."""
     g = store.load()
     require_entity(g, eid)
     vias: list[tuple[str, str]] = [(eid, "direct")]
@@ -1750,6 +1948,9 @@ def rules_for(store: Store, eid: str) -> list[dict]:
     vias += [(c, c) for c in concepts]
     vias += [(a, a) for a in is_a_ancestors(g, concepts, {eid})]
     vias += [(a, a) for a in _part_of_chain(g, eid)]
+    capabilities = _touching_capabilities(g, eid)
+    vias += [(c, c) for c in capabilities]
+    vias += [(a, a) for c in capabilities for a in _part_of_chain(g, c)]
     out, listed = [], set()
     for target, via in vias:
         for edge in sorted(g.in_edges(target, "constrains"), key=lambda e: e["from"]):
@@ -1758,9 +1959,7 @@ def rules_for(store: Store, eid: str) -> list[dict]:
                 continue
             listed.add(rid)
             props = g.entities[rid]["props"]
-            out.append({"id": rid, "statement": props.get("statement", label_of(g.entities[rid])),
-                        "severity": props.get("severity"), "basis": props.get("basis"),
-                        "reviewed": props.get("reviewed"), "via": via})
+            out.append({"id": rid, "statement": props.get("statement", label_of(g.entities[rid])), "via": via})
     return out
 
 
@@ -1805,18 +2004,91 @@ def _summary_question_lines(questions: list[dict]) -> list[str]:
     return lines
 
 
+# What summary appends to a capability's line for each `availability`; nothing when available or unset.
+AVAILABILITY_MARKERS = {"stubbed": " [stubbed]", "built_not_reachable": " [built, not reachable]",
+                        "planned": " [planned]"}
+
+
+def availability_marker(e: dict) -> str:
+    value = e["props"].get("availability")
+    return AVAILABILITY_MARKERS.get(value, "") if isinstance(value, str) else ""
+
+
+# How many characters of a commit id summary shows.
+SHORT_COMMIT = 7
+
+
+def review_marker(e: dict) -> str:
+    """What summary appends to an entity's line for its review: " (reviewed DATE at COMMIT)",
+    with only the parts it holds, the commit shortened; nothing when it holds neither."""
+    date, commit = e["props"].get("reviewed"), e["props"].get("reviewed_commit")
+    parts = []
+    if isinstance(date, str) and date.strip():
+        parts.append(date.strip())
+    if isinstance(commit, str) and commit.strip():
+        parts.append("at " + commit.strip()[:SHORT_COMMIT])
+    return f" (reviewed {' '.join(parts)})" if parts else ""
+
+
+def guidance_marker(e: dict) -> str:
+    """What summary appends to a reviewed Area's line when it was checked under an older
+    guidance revision: " [guidance 1 < 2]"; nothing otherwise."""
+    return f" [guidance {guidance_revision_of(e)} < {GUIDANCE_REVISION}]" if behind_guidance(e) else ""
+
+
+def _text_list(value) -> list[str]:
+    """The non-empty strings in a list property; nothing when it is not a list."""
+    return [x for x in value if isinstance(x, str) and x.strip()] if isinstance(value, list) else []
+
+
+def _concept_detail(e: dict) -> str:
+    """A Concept's text in summary: its definition, then " (aliases: a, b; avoid: c)" with
+    only the lists it holds."""
+    p = e["props"]
+    out = p["definition"] if isinstance(p.get("definition"), str) else ""
+    extras = [f"{key}: {', '.join(vals)}" for key in ("aliases", "avoid") if (vals := _text_list(p.get(key)))]
+    return out + (f" ({'; '.join(extras)})" if extras else "")
+
+
+def _entity_detail(e: dict) -> str:
+    """The text summary prints after an entity's label: a Rule's statement, a Concept's
+    definition and names, otherwise its summary; empty when it has none."""
+    p = e["props"]
+    if e["type"] == "Concept":
+        return _concept_detail(e)
+    if e["type"] == "Rule" and isinstance(p.get("statement"), str) and p["statement"] != label_of(e):
+        return p["statement"]
+    return brief(e).get("summary", "")
+
+
+def _summary_types(schema: dict) -> list[str]:
+    """The types summary lists: summary_types, with Concept added after Actor (or before
+    Capability, or at the end) when the schema defines it and summary_types leaves it out."""
+    types = list(schema.get("summary_types", []))
+    if "Concept" in types or "Concept" not in schema.get("types", {}):
+        return types
+    if "Actor" in types:
+        types.insert(types.index("Actor") + 1, "Concept")
+    elif "Capability" in types:
+        types.insert(types.index("Capability"), "Concept")
+    else:
+        types.append("Concept")
+    return types
+
+
 def _summary_type_lines(schema: dict, g: Graph, limit: int) -> list[str]:
-    """A section listing up to `limit` entities for each summary_types entry that has any."""
+    """A section listing up to `limit` entities for each summary type that has any."""
     lines: list[str] = []
-    for t in schema.get("summary_types", []):
+    for t in _summary_types(schema):
         items = sorted((e for e in g.entities.values() if e["type"] == t), key=lambda e: e["id"])
         if not items:
             continue
         plural = t[:-1] + "ies" if t.endswith("y") and t[-2:-1] not in "aeiou" else t + "s"
         lines += ["", f"## {plural}"]
         for e in items[:limit]:
-            b = brief(e)
-            lines.append(f"- `{b['id']}` {b['label']}" + (f": {b['summary']}" if b.get("summary") else ""))
+            detail = _entity_detail(e)
+            lines.append(f"- `{e['id']}` {label_of(e)}" + (f": {detail}" if detail else "")
+                         + availability_marker(e) + review_marker(e) + guidance_marker(e))
         if len(items) > limit:
             lines.append(f"- … {len(items) - limit} more (`find --type {t}`)")
     return lines
@@ -1867,7 +2139,7 @@ def init(store: Store, template: str, shared: bool, force: bool) -> dict:
     shutil.copy2(src, store.schema_path)
     ignore = store.dir / ".gitignore"
     if shared:
-        ignore.write_text(".lock\n*.bak\n*.tmp\n", encoding="utf-8")
+        ignore.write_text(".lock\n*.bak\n*.tmp\nseed.jsonl\n", encoding="utf-8")
     else:
         ignore.write_text("# Local-only ontology: nothing in this directory is committed.\n*\n", encoding="utf-8")
     store.graph_path.touch()
@@ -1936,6 +2208,33 @@ def _add_template_section(current: dict, section, skip: set[str], added_names: l
             added_props[name] = new
 
 
+def _extend_enum(cur_pdef, tpl_pdef) -> list:
+    """Append, in template order, the values a template enum adds when it is a strict
+    superset of the store's; returns them. Existing values are never removed or reordered."""
+    if not isinstance(cur_pdef, dict) or not isinstance(tpl_pdef, dict):
+        return []
+    cur, tpl = cur_pdef.get("enum"), tpl_pdef.get("enum")
+    if not isinstance(cur, list) or not isinstance(tpl, list) or not all(v in tpl for v in cur):
+        return []
+    new = [v for v in tpl if v not in cur]
+    cur.extend(new)
+    return new
+
+
+def _extend_type_enums(types: dict, tpl_types, skip: set[str], added: dict) -> None:
+    """For each existing property of an existing type, extend its enum to the template's
+    when the template's is a strict superset; listed under added as "Type.prop"."""
+    for t, tdef in (tpl_types or {}).items():
+        cur = types.get(t)
+        if t in skip or not isinstance(cur, dict) or not isinstance(cur.get("properties"), dict):
+            continue
+        tpl_props = tdef.get("properties") if isinstance(tdef, dict) else None
+        for p, pdef in (tpl_props or {}).items():
+            new = _extend_enum(cur["properties"].get(p), pdef)
+            if new:
+                added[f"{t}.{p}"] = new
+
+
 def _add_template_summary_types(raw: dict, tpl: dict, skip: set[str], added: dict) -> None:
     summary = raw.get("summary_types")
     if isinstance(tpl.get("summary_types"), list) and (summary is None or isinstance(summary, list)):
@@ -1950,13 +2249,15 @@ def _add_template_summary_types(raw: dict, tpl: dict, skip: set[str], added: dic
 
 def upgrade_schema(store: Store, apply: bool, exclude: list[str] | None = None) -> dict:
     """Add what the store's template now declares and its schema.json lacks: types,
-    properties of existing types, relations, link properties of existing relations, and
-    summary_types entries. Strictly additive: nothing existing is removed, renamed or
-    changed, and competency questions and every user addition are left alone. Types and
-    relations named in `exclude` (and their properties and summary_types entries) are
-    skipped, for a store that dropped them on purpose."""
+    properties of existing types, relations, link properties of existing relations,
+    summary_types entries, and enum values when the template's enum is a strict superset of
+    an existing property's. Strictly additive: nothing existing is removed, renamed,
+    reordered or otherwise changed, and competency questions and every user addition are
+    left alone. Types and relations named in `exclude` (and their properties, enum values
+    and summary_types entries) are skipped, for a store that dropped them on purpose."""
     skip = set(exclude or [])
-    added: dict = {"types": [], "properties": {}, "relations": [], "relation_properties": {}, "summary_types": []}
+    added: dict = {"types": [], "properties": {}, "relations": [], "relation_properties": {}, "summary_types": [],
+                   "enum_values": {}}
     with store.lock():
         raw = store.raw_schema()
         name = raw.get("template")
@@ -1968,6 +2269,7 @@ def upgrade_schema(store: Store, apply: bool, exclude: list[str] | None = None) 
         relations = raw.setdefault("relations", {})
         _add_template_section(types, tpl.get("types"), skip, added["types"], added["properties"],
                               lambda _name, cur, tdef: _add_type_properties(cur, tdef))
+        _extend_type_enums(types, tpl.get("types"), skip, added["enum_values"])
         _add_template_section(relations, tpl.get("relations"), skip, added["relations"],
                               added["relation_properties"], _add_relation_link_props)
         _add_template_summary_types(raw, tpl, skip, added)
@@ -1988,9 +2290,10 @@ def status(store: Store) -> dict:
     shared = not (ignore.exists() and any(line.strip() == "*" for line in ignore.read_text(encoding="utf-8").splitlines()))
     cq = schema.get("competency_questions", []) or []
     return {"exists": True, "dir": str(store.dir), "repo_root": str(store.repo_root), "shared": shared,
-            "entities": len(g.entities), "relations": len(g.edges), "log_records": store.log_records,
+            "entities": len(g.entities), "relations": len(g.edges), "records": store.log_records,
             "types": sorted(schema["types"]),
-            "competency_questions": len(cq) if isinstance(cq, list) else 0}
+            "competency_questions": len(cq) if isinstance(cq, list) else 0,
+            "guidance_revision": GUIDANCE_REVISION, "areas_behind_guidance": areas_behind_guidance(g)}
 
 
 def graph_backups(store: Store) -> list[Path]:
