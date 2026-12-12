@@ -14,6 +14,135 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-12-11
+
+- **ontology**: validation runs on two outside repos under guidance revision 3 found
+  three gaps. A Rule worded as the check the code makes ("creating a link refuses an
+  address in use") stayed true under a race, so the guidance pass kept a Rule narrowed
+  around the bug. Defects found during a refresh reached the report but not the expected
+  answers, so the map still gave the old answer. A setup report covered every Rule's
+  side-path checks in one line. Rules now state the outcome they promise, every defect
+  goes into each expected answer it touches, and setup lists the checks per Rule.
+  Guidance revision 4, so refresh re-checks maps built under revision 3.
+  ([refresh](../ontology/skills/ontology/workflows/refresh.md))
+- **ontology**: two test runs wrote Rules that a race or a crash breaks. Narrowing each
+  Rule to make it true would have taught agents to preserve the bug, as stub
+  limitations did before. A defect in a check the code makes now keeps the Rule, with
+  the expected answers saying what the code does and the report listing the bug; only a
+  path built to bypass the check, such as a demo reset, narrows a Rule. Each Rule is
+  also checked against input formats and unclean exits, and refresh checks new Rules
+  against the side paths the map already records, after one run wrote a Rule its own
+  reset summary contradicted. Guidance revision 3, so refresh re-checks older maps.
+  ([setup](../ontology/skills/ontology/workflows/setup.md))
+- **ontology**: a refresh test on a map built under older guidance kept a seed-only
+  state missing, because refresh only follows code changes and that area's code had not
+  changed. Guidance fixes never reached existing maps. Each Area now records the guidance
+  revision it was checked under (`reviewed_guidance`); `status`, `validate` and `summary`
+  show the areas behind the current revision, and
+  [refresh](../ontology/skills/ontology/workflows/refresh.md) runs a guidance pass on them
+  even when their code is unchanged. The plugin's own version could not carry this,
+  because all plugins share one linked release version.
+
+## 2026-12-06
+
+- **ontology**: a refresh test on a map built from older code showed the drift check
+  could not be trusted. The area's `reviewed` date recorded when the map was written, not
+  which code it checked, and git reads a bare `--since` date as that day at the current
+  time, so the instructed command returned nothing. The agent caught the drift only
+  because the code contradicted the map. Each Area now carries the `reviewed_commit` it
+  was checked against, and refresh diffs from that commit, falling back to the date.
+- **ontology**: two clean runs used banned synonyms and vendor names in the map's own
+  text, and only a hand re-read caught one of them. `validate` now warns in code when a
+  Concept's `avoid` word or an Actor's vendor alias appears in other text.
+- **ontology**: features behind a flag, only in development builds, dependent on a user
+  setting, or outdated fit none of the `availability` values, and two runs each picked
+  one silently. These are now the user's call, presented with the tradeoff of each
+  option. Guidance also asks what a removing or combining capability keeps and drops,
+  after both runs missed data a merge discarded and an export left out. The examples
+  that had come from the two test apps are replaced with generic ones, so a run on
+  those apps no longer tests memorised answers.
+  ([refresh](../ontology/skills/ontology/workflows/refresh.md))
+- **ontology**: a first run on an unfamiliar app wrote Rules that a demo reset and
+  simultaneous requests break, turned a stub's missing screen into a permanent promise,
+  and dropped a state only seed data holds. Rules are now checked against side paths, a
+  stub's limitation stays in its Capability, and seed-only states are recorded and
+  marked. `summary` now prints Rule statements and the Concepts, so an agent orienting
+  from it sees the promises and vocabulary without a second query.
+  ([setup](../ontology/skills/ontology/workflows/setup.md))
+
+## 2026-12-05
+
+- **ontology**: a flat budget of 20–40 entries does not scale to a larger codebase. The skeleton
+  is now about 5–10 entries per area. In a product with more areas than the questions are
+  about, setup records every Area but seeds only the ones the questions are about, and
+  leaves the rest unreviewed for refresh to pick up one area at a time. Setup also records
+  the seams between domains: each Area's `depends_on` links to the other areas and outside
+  systems it cannot work without. An agent can then ask what a change in one area might
+  break, and refresh checks the seams on every area it reviews.
+  ([setup](../ontology/skills/ontology/workflows/setup.md))
+
+## 2026-12-03
+
+- **ontology**: a third clean run on the same macOS contacts app scored 8 of 10 expected
+  answers correct and 2 partial, with none wrong, and every remaining miss traced to a gap in
+  the guidance. Two expected answers stated facts no entry in their `answered_by` held, so
+  refresh could never find those answers in the map; every clause of an expected answer must
+  now be stated in an entry it lists. A reachable "Reset Fixtures" menu command was left out
+  because no question needed it, though an agent could mistake it for wiping contacts; the
+  survey now lists every entry point (menu commands, buttons, settings switches, commands,
+  routes, launch and empty-state work) and maps each to a Capability or dismisses it with a
+  reason, and keeps a command an agent could misread. A visible settings switch that changes
+  nothing was called not reachable; the availability guidance now names it as `stubbed`. The
+  run had no subagent tool and the guidance did not say what to do then; it now says to
+  survey one area at a time and report it. The best questions came from code read during the
+  survey, so setup now lets a question be revised after it, with evidence and the user's OK.
+  `rules --id` on a Concept now also returns the Rules on the Capabilities that change or read
+  it, so a promise about a thing is not missed because it was attached to the action. See
+  [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+- **ontology**: a second clean run on the same macOS contacts app, graded by an auditor, fixed
+  the overclaiming but overcorrected. Account linking (a placeholder sign-in that stores a fake
+  account) and sync (which records an empty run because no service is attached) are on screen
+  and can be started, yet the map called them not reachable, because the guidance itself gave
+  "a sign-in that is only a placeholder" as an example of not reachable. That example was
+  wrong. A Capability's `availability` now has a fourth value, `stubbed`, for behavior an actor
+  can start whose outcome is a placeholder or empty, and setup decides it with two questions:
+  can an actor start it, and does it give its real outcome? The run also recorded that deleted
+  contacts stay gone, while the app seeds sample contacts again at every launch with an empty
+  list, because nothing told agents to look for behavior no one asks for. The survey now
+  checks launch, scheduled and empty-state work and records it as a Capability used by a time
+  or system Actor. Smaller fixes from the same run: the marker that `summary` adds was also
+  being written into Capability text, so it showed twice; `avoid` held words that name other
+  things ("password" on a credential) and aliases held format names (CSV, vCard), so setup now
+  self-checks the vocabulary; the subagent decision rests on a pre-survey count of areas; and
+  setup says the dry run's "coverage is unchecked" warning is expected before questions are
+  answered. See [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+- **ontology**: five template properties carried no information across both graded runs, so
+  they are gone. All 18 Rules had `basis: confirmed_in_code` and `severity: must`, so neither
+  ever told an agent anything, and "one line per must-level Rule" meant one line per Rule. A
+  Rule's own `reviewed` date repeated its Area's, and no run ever filled a Capability's
+  `inputs` or `outcomes`. The owner-stated basis also invited the map to hold promises the
+  code breaks; now every Rule in the map is a promise the code keeps today, as of its area's
+  `reviewed` date, and an intent the user states that the code breaks goes in the report as a
+  known bug. `rules --id` returns each Rule's id, statement and `via`. Existing stores keep
+  the old fields and stay valid. See [the skill](../ontology/skills/ontology/SKILL.md).
+
+## 2026-12-02
+
+- **ontology**: an auditor graded a clean setup run on a macOS contacts app and found the map
+  told agents the owner could do things the product never lets them do: a sync with no
+  providers, services nothing calls, a placeholder sign-in, and a conflict choice recorded but
+  never applied. The guidance said the map records what the system should do, so nothing asked
+  whether an actor could reach the behavior. That frame stays, but each Capability now says
+  whether it is `available`, `built_not_reachable`, or `planned`, setup traces it from an entry
+  point before calling it available, and refresh re-checks it. Two recorded answers were also
+  wrong at the edges (undo reverted one field rather than one edit, and a stopped sync never
+  ended "failed"), because setup checked answers less strictly than rules. Setup now confirms
+  each clause of an answer in the code, checks undo, cancellation, partial failure, repeats and
+  empty input, and lists the evidence in its report. Promises found in a repo's product docs no
+  longer count as the owner's stated intent, an outside system's product name goes in its
+  Actor's `aliases`, and the guidance now says correctly that a write returns only the warnings
+  it introduced. See [the setup wizard](../ontology/skills/ontology/workflows/setup.md).
+
 ## 2026-11-29
 
 - **ontology**: the first real run on an app produced a map agents could not use well: 79 rules
