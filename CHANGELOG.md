@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.46.0](https://github.com/starfysh-tech/nautilai/compare/v2.45.0...v2.46.0) (2026-12-12)
+
+
+### Features
+
+* **ontology:** mark capability reachability and verify answers in code ([#204](https://github.com/starfysh-tech/nautilai/issues/204)) ([e81dccf](https://github.com/starfysh-tech/nautilai/commit/e81dccf3100ef1788d32d47919a881b4e91b3adc))
+
 ## [2.45.0](https://github.com/starfysh-tech/nautilai/compare/v2.44.0...v2.45.0) (2026-11-30)
 
 
