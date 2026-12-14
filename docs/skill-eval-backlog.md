@@ -1,7 +1,10 @@
 # Skill-eval backlog
 
 Hand-curated list of skill evals **not yet built**. Tier 1 (offline,
-deterministic core) is done for `phi-scan` and `cc-validate-hooks`; everything
+deterministic core) is done for `phi-scan` and `cc-validate-hooks`. Trigger
+routing (does the description fire for the right prompts?) is covered for every
+auto-firing skill by `.github/scripts/trigger-evals.py`; see
+[the convention](conventions/skill-evals.md#trigger-routing-evals). Everything
 below is the remaining work.
 
 ## What a "skill eval" is here

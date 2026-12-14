@@ -1,0 +1,30 @@
+{
+  "skills": {
+    "handoff": {
+      "positive": [
+        {
+          "prompt": "hand this off to the next session",
+          "top_k": 3
+        },
+        {
+          "prompt": "I'm switching context, relay this",
+          "top_k": 3
+        },
+        {
+          "prompt": "recover what compaction dropped",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "commit my changes",
+          "owner": "commitcraft"
+        },
+        {
+          "prompt": "what's waiting on me on the board",
+          "owner": "agent-board"
+        }
+      ]
+    }
+  }
+}

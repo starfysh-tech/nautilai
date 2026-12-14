@@ -1,0 +1,34 @@
+{
+  "skills": {
+    "ontology": {
+      "positive": [
+        {
+          "prompt": "map this codebase",
+          "top_k": 3
+        },
+        {
+          "prompt": "where is refund handled in this app",
+          "top_k": 3
+        },
+        {
+          "prompt": "what depends on the subscription model",
+          "top_k": 3
+        },
+        {
+          "prompt": "set up the ontology for this repo",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "run technical due diligence on this repo before the acquisition",
+          "owner": "tech-due-diligence"
+        },
+        {
+          "prompt": "audit the RBAC on our Django API",
+          "owner": "rbac-audit-django"
+        }
+      ]
+    }
+  }
+}

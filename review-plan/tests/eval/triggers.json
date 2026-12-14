@@ -1,0 +1,30 @@
+{
+  "skills": {
+    "review-plan": {
+      "positive": [
+        {
+          "prompt": "pressure-test this plan before I build it",
+          "top_k": 3
+        },
+        {
+          "prompt": "sanity-check my implementation plan against the codebase",
+          "top_k": 3
+        },
+        {
+          "prompt": "validate the plan and cut it down to the smallest correct version",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "run this ticket test-first until it's done",
+          "owner": "autodev"
+        },
+        {
+          "prompt": "sketch the UI for the settings page",
+          "owner": "wireframe"
+        }
+      ]
+    }
+  }
+}

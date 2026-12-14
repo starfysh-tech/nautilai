@@ -1,0 +1,30 @@
+{
+  "skills": {
+    "cc-validate-hooks": {
+      "positive": [
+        {
+          "prompt": "check my hooks",
+          "top_k": 3
+        },
+        {
+          "prompt": "why isn't my hook firing after I edited settings.json",
+          "top_k": 3
+        },
+        {
+          "prompt": "validate the hooks in .claude/settings.local.json",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "why doesn't my skill trigger",
+          "owner": "cc-skill-audit"
+        },
+        {
+          "prompt": "is Sentry set up correctly in this repo",
+          "owner": "sentry-hygiene"
+        }
+      ]
+    }
+  }
+}

@@ -91,6 +91,13 @@ The script is the authoritative list of checks. Add a new suite or eval there,
 never as a workflow step, so the hook and CI can't drift. On macOS the
 worktree-lanes suite runs under `/bin/bash` (3.2); there is no macOS CI job.
 
+Editing a skill's `description`, or adding or removing an auto-firing skill (no
+`disable-model-invocation: true`), can trip the **trigger-routing eval**. Every
+auto-firing skill needs `<plugin>/tests/eval/triggers.json` with at least 3
+positive and 2 negative prompts. Run it locally with
+`python3 .github/scripts/trigger-evals.py --min-rank1 95 --verbose`; see
+[`docs/conventions/skill-evals.md`](docs/conventions/skill-evals.md#trigger-routing-evals).
+
 ## Versioning
 
 Versions are managed by **release-please** — this repo's own config is the root `release-please-config.json` + `.release-please-manifest.json`. All plugins share one **linked** repo version: release-please's `extra-files` entries fan each bump into every `plugin.json` and its `marketplace.json` entry. Do not hand-edit the `version` field to cut a release — let release-please bump it from conventional commits.

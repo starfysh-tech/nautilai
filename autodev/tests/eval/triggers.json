@@ -1,0 +1,30 @@
+{
+  "skills": {
+    "autodev": {
+      "positive": [
+        {
+          "prompt": "run this ticket to completion test-first",
+          "top_k": 3
+        },
+        {
+          "prompt": "take the plan in docs/plan.md and keep trying until it's done or blocked",
+          "top_k": 3
+        },
+        {
+          "prompt": "work this ticket with red tests first, one slice at a time",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "review this plan before we start building",
+          "owner": "review-plan"
+        },
+        {
+          "prompt": "spin up a worktree for this PR so I can work on two features at once",
+          "owner": "worktree-lanes"
+        }
+      ]
+    }
+  }
+}

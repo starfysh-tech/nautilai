@@ -78,6 +78,56 @@ construction — it will catch an edit that *breaks* a detection path, but it ca
 never tell you the scanner is *missing* a class it never detected. State this in
 the ledger so the number isn't mistaken for a coverage claim.
 
+## Trigger-routing evals
+
+Every other eval here checks what a skill does once it runs. A trigger-routing
+eval checks whether it runs at all: an auto-firing skill (one without
+`disable-model-invocation: true`) only fires when its `description` wins the
+agent's routing decision, so a description edit can quietly stop a skill from
+firing, or make it steal prompts from a neighbor.
+
+[`.github/scripts/trigger-evals.py`](../../.github/scripts/trigger-evals.py)
+approximates that decision offline. It ranks test prompts against every
+auto-firing skill's description with stemmed TF-IDF and cosine similarity
+(stdlib only, no model, CI-safe) and checks:
+
+- **positive** prompts rank their skill within `top_k` (default 3);
+- **negative** prompts rank their `owner` skill above this one, so the prompt
+  routes away;
+- **collisions**: no two descriptions reach 0.75 similarity (fails) or 0.50
+  (warns);
+- **coverage**: every auto-firing skill has cases (at least 3 positive, 2
+  negative), and no `disable-model-invocation` skill has any;
+- **rank-1 floor**: CI passes `--min-rank1 95`, the share of positive prompts
+  whose skill ranks first.
+
+Cases live with the plugin at `<plugin>/tests/eval/triggers.json`:
+
+```json
+{
+  "skills": {
+    "commitcraft": {
+      "positive": [{ "prompt": "commit my changes", "top_k": 3 }],
+      "negative": [{ "prompt": "hand this off to the next session", "owner": "handoff" }]
+    }
+  }
+}
+```
+
+Write prompts the way a user would say them, not copied from the description.
+When a prompt fails because the description really does lose to a neighbor,
+don't reword the prompt until it passes. Fix the description, or mark the case
+`"known_gap": true` with a `"note"` and record it in the
+[trigger-evals ledger](../trigger-evals-ledger.md). A known gap prints `GAP`
+and lowers `soft` without failing `hard`.
+
+This is a lexical proxy, not the real router. A pass means the description
+carries the words a user would say; it does not prove the model picks the
+skill. [`test_trigger_evals.py`](../../.github/scripts/test_trigger_evals.py)
+proves the grader can fail. The idea comes from
+[addyosmani/agent-skills](https://github.com/addyosmani/agent-skills)' trigger
+evals; the code here is written fresh.
+
 ## Wire it in, or it protects nothing
 
 An eval that nothing runs is inert. Add the grader to
@@ -102,3 +152,5 @@ pending is [`docs/skill-eval-backlog.md`](../skill-eval-backlog.md).
   recall hard-gated, precision informational (AI-triage owns precision).
 - **`cc-validate-hooks`** — offline verdict-match over the validator core, one
   fixture per branch.
+- **Trigger routing** — offline description ranking for every auto-firing skill
+  (`.github/scripts/trigger-evals.py` + `<plugin>/tests/eval/triggers.json`).

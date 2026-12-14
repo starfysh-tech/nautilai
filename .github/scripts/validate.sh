@@ -83,6 +83,12 @@ step "tech-due-diligence inventory tests" python3 tech-due-diligence/tests/test_
 step "tech-due-diligence config-secrets tests" python3 tech-due-diligence/tests/test_config_secrets.py
 step "ontology engine tests" python3 ontology/tests/test_ontology.py
 
+# Trigger-routing eval: ranks each <plugin>/tests/eval/triggers.json prompt
+# against every auto-firing skill's description (stdlib TF-IDF, no model).
+# The second step proves the grader itself can fail.
+step "skill trigger-routing eval" python3 .github/scripts/trigger-evals.py --min-rank1 95
+step "skill trigger-routing grader tests" python3 .github/scripts/test_trigger_evals.py
+
 # Community-health config against GitHub's own schemas (vendored by
 # check-jsonschema). Pinned so an upstream release can't red-light main.
 check_forms() {
