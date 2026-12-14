@@ -1,6 +1,6 @@
 ---
 name: worktree-lanes
-description: Run several branches of a repo at once, each in its own git worktree with its own env file, ports, optional per-lane DB, linked or installed deps, and routes, so parallel work never collides. A bundled stack-agnostic engine driven by a per-repo .lanerc recipe the agent discovers, drafts, and the user approves. Use when the user asks to "run parallel branches", "work on several features at once", "open a dev lane", "spin up a worktree for this PR", or "set up worktree lanes". Flags --setup, --proxy, --isolated, --start, --base.
+description: Run several branches of a repo at once, each in its own git worktree with its own env file, ports, optional per-lane DB, linked or installed deps, and routes, so parallel work never collides. A bundled stack-agnostic engine driven by a per-repo .lanerc recipe the agent discovers, drafts, and the user approves. Use when the user asks to "run parallel branches", "work on several features at once", "open a dev lane", "check out a pull request in its own worktree", or "set up worktree lanes". Flags --setup, --proxy, --isolated, --start, --base.
 argument-hint: "[--setup | <slug> [--proxy | --isolated] [--start] [--base <ref>]]"
 allowed-tools: [Read, Write, Edit, Bash, Grep, Glob]
 ---

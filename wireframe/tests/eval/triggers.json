@@ -1,0 +1,34 @@
+{
+  "skills": {
+    "wireframe": {
+      "positive": [
+        {
+          "prompt": "wireframe the onboarding screen",
+          "top_k": 3
+        },
+        {
+          "prompt": "sketch the UI for the settings page",
+          "top_k": 3
+        },
+        {
+          "prompt": "make an ASCII mockup of the dashboard",
+          "top_k": 3
+        },
+        {
+          "prompt": "Mermaid diagram of the signup user flow",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "pressure-test this plan before I build it",
+          "owner": "review-plan"
+        },
+        {
+          "prompt": "map how this app is structured",
+          "owner": "ontology"
+        }
+      ]
+    }
+  }
+}

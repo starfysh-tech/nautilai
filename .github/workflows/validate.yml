@@ -94,6 +94,15 @@ jobs:
       - name: ontology engine tests
         run: python3 ontology/tests/test_ontology.py
 
+      # Trigger-routing eval: ranks each <plugin>/tests/eval/triggers.json prompt
+      # against every auto-firing skill's description (stdlib TF-IDF, no model).
+      # The second step proves the grader itself can fail.
+      - name: skill trigger-routing eval
+        run: python3 .github/scripts/trigger-evals.py --min-rank1 95
+
+      - name: skill trigger-routing grader tests
+        run: python3 .github/scripts/test_trigger_evals.py
+
       # Validate the repo's community-health config against GitHub's own schemas
       # (vendored by check-jsonschema). Pinned so an upstream release can't red-light
       # main on an unrelated commit. python3 is already a CI dep (the sync check is a
