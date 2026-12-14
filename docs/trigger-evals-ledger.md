@@ -21,12 +21,12 @@ Cases: `<plugin>/tests/eval/triggers.json`. Convention:
 ## Last run
 
 Run on branch `test/add-trigger-routing-evals` off `main` at `a966b57`,
-Python 3.13:
+Python 3.13, after the description fixes below:
 
 ```
-skills: 14 auto-firing; checks: 77 pass, 0 fail, 1 known gap
-rank-1: 49/50 positive prompts (98.0%, floor 95%)
-hard=1 soft=0.987
+skills: 14 auto-firing; checks: 78 pass, 0 fail, 0 known gap
+rank-1: 50/50 positive prompts (100.0%, floor 95%)
+hard=1 soft=1.000
 ```
 
 Highest description similarity: phi-scan and rbac-audit-django at 0.20, well
@@ -45,13 +45,16 @@ under the 0.50 warning line.
 
 ## Known gaps
 
-- **"open a PR for this branch"** ranks worktree-lanes first (0.26) and
-  commitcraft second (0.17). worktree-lanes' description says "spin up a
-  worktree for this PR" and talks about branches, which outweighs
-  commitcraft's "open a PR". commitcraft still passes its own top-3 positive
-  for the same prompt. Marked `known_gap` on worktree-lanes' negative case
-  rather than reworded. A fix would be a description change in worktree-lanes
-  or commitcraft, which is out of scope for the PR that added this eval.
+None open.
+
+Fixed when the eval was added: **"open a PR for this branch"** ranked
+worktree-lanes first (0.26) and commitcraft second (0.17), because only
+worktree-lanes' description mentioned branches and it said "spin up a worktree
+for this PR". commitcraft now lists 'push this branch', and worktree-lanes now
+says "check out a pull request in its own worktree". After both edits,
+commitcraft wins 0.27 to 0.18. With only the commitcraft edit, commitcraft
+won 0.25 to 0.24, too close to rely on. With only the worktree-lanes edit,
+worktree-lanes still won.
 
 ## What this does not tell you
 

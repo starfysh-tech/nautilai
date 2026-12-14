@@ -26,9 +26,7 @@
         },
         {
           "prompt": "open a PR for this branch",
-          "owner": "commitcraft",
-          "known_gap": true,
-          "note": "worktree-lanes' description ('spin up a worktree for this PR', 'branches') outscores commitcraft's 'open a PR'; see docs/trigger-evals-ledger.md"
+          "owner": "commitcraft"
         }
       ]
     }
