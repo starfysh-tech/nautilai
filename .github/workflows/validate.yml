@@ -17,129 +17,15 @@ jobs:
       - name: Install Claude Code CLI
         run: npm install -g @anthropic-ai/claude-code
 
-      # Catches plugin.json / marketplace.json drift (name, description, version,
-      # source) before it ships a marketplace listing that lies about what's installed.
-      - name: Check marketplace sync
-        run: bash .github/scripts/check-marketplace-sync.sh
-
-      # omp and pi never expand CLAUDE_PLUGIN_ROOT in skill text; every skill
-      # using it must carry the adapter line (docs/conventions/dual-runtime.md, rule 9).
-      - name: Check omp/pi plugin-root adapter line
-        run: bash .github/scripts/check-plugin-root-note.sh
-
-      # Each top-level dir with a plugin manifest is a plugin. Validate every one so
-      # a malformed manifest/skill can't ride a green build into an auto-release.
-      - name: Validate every plugin manifest
+      - name: Install actionlint
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          manifests=(*/.claude-plugin/plugin.json)
-          if [ ${#manifests[@]} -eq 0 ]; then
-            echo "No plugin manifests found" >&2
-            exit 1
-          fi
-          for manifest in "${manifests[@]}"; do
-            plugin_dir="$(dirname "$(dirname "$manifest")")"
-            echo "::group::validate $plugin_dir"
-            claude plugin validate "./$plugin_dir" --strict
-            echo "::endgroup::"
-          done
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12 "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      # Hermes ships the skill dir and nothing else, so commitcraft's plugin-root
-      # scripts/ + templates/ are mirrored into it. The plugin-root copies stay the
-      # source of truth (and are what Claude Code uses); this gate proves the
-      # generated mirror hasn't rotted away from them.
-      - name: Check Hermes resource mirror
-        run: bash hermes/sync-resources.sh --check
-
-      # Bundled-script suites are offline and self-contained (commitcraft stubs
-      # gh, relay stubs claude via a PATH shim) — no network, no real CLI calls.
-      # Running them in this job keeps them behind the same required status
-      # check, and ubuntu doubles as the Linux-portability check for scripts
-      # developed on macOS/BSD. Separate steps so a failure attributes to its
-      # plugin. jq is preinstalled on ubuntu runners.
-      - name: relay script tests
-        run: bash relay/tests/scripts.test.sh
-
-      - name: autodev script tests
-        run: bash autodev/tests/scripts.test.sh
-
-      - name: autodev TDD script tests
-        run: bash autodev/tests/tdd.test.sh
-
-      - name: commitcraft script tests
-        run: bash commitcraft/tests/detect-rp.test.sh
-
-      - name: commitcraft pr-template tests
-        run: bash commitcraft/tests/pr-template.test.sh
-
-      - name: worktree-lanes engine lifecycle tests
-        run: bash worktree-lanes/tests/lane.test.sh
-
-      - name: phi-scan eval
-        run: bash phi-scan/tests/eval/recall-precision.sh
-
-      - name: cc-validate-hooks eval
-        run: bash cc-validate-hooks/tests/eval/verdict-match.sh
-
-      - name: rbac-django route-scan tests
-        run: python3 rbac-django/tests/test_route_scan.py
-
-      - name: tech-due-diligence inventory tests
-        run: python3 tech-due-diligence/tests/test_inventory.py
-
-      - name: tech-due-diligence config-secrets tests
-        run: python3 tech-due-diligence/tests/test_config_secrets.py
-
-      - name: ontology engine tests
-        run: python3 ontology/tests/test_ontology.py
-
-      # Validate the repo's community-health config against GitHub's own schemas
-      # (vendored by check-jsonschema). Pinned so an upstream release can't red-light
-      # main on an unrelated commit. python3 is already a CI dep (the sync check is a
-      # python heredoc), so pipx adds no new runtime.
-      - name: Validate issue & discussion forms
-        run: |
-          set -euo pipefail
-          pipx run check-jsonschema==0.37.4 --builtin-schema vendor.github-issue-forms \
-            .github/ISSUE_TEMPLATE/bug.yml .github/ISSUE_TEMPLATE/plugin-request.yml
-          pipx run check-jsonschema==0.37.4 --builtin-schema vendor.github-issue-config \
-            .github/ISSUE_TEMPLATE/config.yml
-          pipx run check-jsonschema==0.37.4 --builtin-schema vendor.github-discussion \
-            .github/DISCUSSION_TEMPLATE/q-a.yml .github/DISCUSSION_TEMPLATE/ideas.yml
-          pipx run check-jsonschema==0.37.4 --builtin-schema vendor.dependabot \
-            .github/dependabot.yml
-
-      # Lint the workflows themselves. ubuntu-latest ships shellcheck, so actionlint
-      # also shellchecks every run: block. Pinned to match local verification.
-      - name: Lint workflows (actionlint)
-        run: |
-          set -euo pipefail
-          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
-          ./actionlint -color
-
-      # Shellcheck every bundled/test shell script (warning+): *.sh files plus
-      # extensionless files whose shebang interpreter is sh/bash (selection rules
-      # in the script), so a renamed or new executable script can't silently drop
-      # out of the gate. NUL-separated end to end. ubuntu-latest ships shellcheck.
-      - name: Shellcheck shell scripts
-        run: |
-          set -euo pipefail
-          bash .github/scripts/shell-files.sh | xargs -0 -r shellcheck -x -S warning
-
-      # Bundled Python had no gate at all: a DeepSource autofix PR dedented a
-      # method body out of its class and the resulting import-time SyntaxError
-      # passed every check here. py_compile is the floor, not a linter — it
-      # catches only what stops the module loading.
-      - name: Python syntax check
-        run: git ls-files '*.py' | xargs -r -n1 python3 -m py_compile
-
-  # The worktree-lanes engine promises bash 3.2 (macOS /bin/bash). Linux bash 5
-  # can't prove that: errexit and array semantics differ across the two.
-  worktree-lanes-macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: worktree-lanes engine tests (bash 3.2)
-        run: LANE_TEST_BASH=/bin/bash bash worktree-lanes/tests/lane.test.sh
+      # Backstop for the local pre-commit hook, which cloud agent clones and
+      # fresh checkouts don't run. Same script, so CI and the hook can't drift;
+      # add checks to the script, not here. ubuntu doubles as the Linux check
+      # for scripts written on macOS/BSD, and the hook covers bash 3.2 there.
+      - name: Run every plugin check
+        run: bash .github/scripts/validate.sh

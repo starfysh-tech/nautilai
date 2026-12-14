@@ -70,33 +70,26 @@ porting another plugin.
 
 ## Validation
 
-Every PR runs `claude plugin validate --strict` over **all** plugins via the
-`validate` workflow (`.github/workflows/validate.yml`), and it's a **required
-status check** on `main` — a malformed manifest or skill can't merge. Run the same
-check locally before pushing:
+Every plugin check lives in one script, `.github/scripts/validate.sh`. It runs
+`claude plugin validate --strict` over **all** plugins, every bundled-script
+suite and eval, marketplace sync, the plugin-root adapter line, the Hermes
+mirror, shellcheck, actionlint, issue-form schemas, and `py_compile` on all
+Python. Two things call it:
+
+- the `validate-plugins` pre-commit hook, so it runs on your machine at commit
+  time (`pre-commit install` once per clone);
+- the `validate` workflow (`.github/workflows/validate.yml`), a **required
+  status check** on `main`, as the backstop for clones without the hook.
+
+Run it directly before pushing:
 
 ```bash
-claude plugin validate ./<plugin> --strict
+bash .github/scripts/validate.sh
 ```
 
-Bundled scripts that have logic worth testing carry a self-contained, offline
-suite (fixtures are throwaway; `gh` and `claude` are stubbed). The authoritative
-list is the steps of the `validate` job in `.github/workflows/validate.yml` —
-read it rather than trusting a copy here, and run the suite for every plugin you
-touch, e.g.:
-
-```bash
-bash commitcraft/tests/detect-rp.test.sh
-python3 rbac-django/tests/test_route_scan.py
-```
-
-The same job also runs checks an agent can trip without touching a test:
-marketplace sync (`.github/scripts/check-marketplace-sync.sh`), the plugin-root
-adapter line (`.github/scripts/check-plugin-root-note.sh`), the Hermes mirror
-(`hermes/sync-resources.sh --check`), shellcheck on every shell script
-(`bash .github/scripts/shell-files.sh | xargs -0 -r shellcheck -x -S warning`),
-actionlint, issue-form schema checks, and `py_compile` on all Python. The
-worktree-lanes suite also runs on macOS under bash 3.2.
+The script is the authoritative list of checks. Add a new suite or eval there,
+never as a workflow step, so the hook and CI can't drift. On macOS the
+worktree-lanes suite runs under `/bin/bash` (3.2); there is no macOS CI job.
 
 ## Versioning
 

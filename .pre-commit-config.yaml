@@ -16,3 +16,15 @@ repos:
       - id: commitlint
         stages: [commit-msg]
         additional_dependencies: ['@commitlint/config-conventional']
+
+  # Every plugin check (manifests, script suites, evals, lint). Same script the
+  # `validate` CI job runs, so a commit that passes here passes there. Needs the
+  # tools listed at the top of .github/scripts/validate.sh.
+  - repo: local
+    hooks:
+      - id: validate-plugins
+        name: validate plugins
+        entry: bash .github/scripts/validate.sh
+        language: system
+        pass_filenames: false
+        always_run: true

@@ -15,7 +15,7 @@ is the enforced version, held back deliberately until we know whether the prose
 holds.
 
 - **`check-docs-sync.sh` — CI gate on the same coupling.** A ~10-line script in
-  `.github/scripts/`, wired into `validate.yml`: if `docs/plugin-changelog.md`
+  `.github/scripts/`, wired into `validate.sh`: if `docs/plugin-changelog.md`
   changed, require `docs/llms.txt` or a `docs/plugins/*.html` to have changed
   too. Escape hatch: `[docs-ok]` in any commit message on the branch.
   - **Why:** measured against the last 80 commits on `main`, this is the only

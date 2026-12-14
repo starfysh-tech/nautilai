@@ -35,13 +35,14 @@ They ask for the plugin, versions, and repro up front so triage doesn't need a r
 - Always go through CommitCraft (`/commitcraft commit`, `/commitcraft pr`) — never
   raw `git commit` / `gh pr create`.
 - Conventional Commits, staged file-by-file, **never `--no-verify`**. Pre-commit
-  hooks (gitleaks, commitlint) are hard stops, not bypasses.
+  hooks (gitleaks, commitlint, validate-plugins) are hard stops, not bypasses.
 
 ### AI-assisted contributions
 
 Most of this repo is agent-authored. That's fine. What isn't fine is unreviewed output.
 
-- Run `claude plugin validate --strict` and the plugin's test suite before opening a PR.
+- Run `bash .github/scripts/validate.sh` before opening a PR (the pre-commit hook
+  runs it for you after `pre-commit install`).
 - Install the plugin and actually invoke the skill. A skill that has never been run
   is not done.
 - Be able to address review comments yourself.

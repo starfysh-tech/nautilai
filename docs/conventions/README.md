@@ -162,7 +162,7 @@ eval (real calls, gated on a threshold across runs).
 - *Rule:* graders emit `(hard, soft)` — an all-must-pass gate and a pass fraction;
   gold comes from observed behavior, never guesses (document a real defect as a
   known-limitation rather than encoding it as correct); prove the grader can fail;
-  fixtures use synthetic data only; wire the grader into `validate.yml` or it
+  fixtures use synthetic data only; wire the grader into `.github/scripts/validate.sh` or it
   protects nothing. An offline eval is a regression detector, not a completeness
   proof.
 

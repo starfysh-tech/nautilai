@@ -80,10 +80,11 @@ the ledger so the number isn't mistaken for a coverage claim.
 
 ## Wire it in, or it protects nothing
 
-An eval that no CI step runs is inert. Add the grader to the `validate` workflow
-([`.github/workflows/validate.yml`](../../.github/workflows/validate.yml))
-alongside the other suites (`relay`, `autodev`, `commitcraft`) so a PR that
-breaks a core fails the required check. Until it's wired, the eval is a
+An eval that nothing runs is inert. Add the grader to
+[`.github/scripts/validate.sh`](../../.github/scripts/validate.sh) alongside the
+other suites (`relay`, `autodev`, `commitcraft`). The pre-commit hook and the
+required `validate` check both run that script, so a commit that breaks a core
+fails locally and in CI. Until it's wired, the eval is a
 manual-run script, not a gate.
 
 ## Coverage and the backlog
