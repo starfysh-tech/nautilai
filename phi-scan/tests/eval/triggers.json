@@ -1,0 +1,30 @@
+{
+  "skills": {
+    "phi-scan": {
+      "positive": [
+        {
+          "prompt": "run a HIPAA scan on this repo",
+          "top_k": 3
+        },
+        {
+          "prompt": "find leaked patient data before the release",
+          "top_k": 3
+        },
+        {
+          "prompt": "check the fixtures for PHI like SSNs and phone numbers",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "find missing permission_classes in the DRF views",
+          "owner": "rbac-audit-django"
+        },
+        {
+          "prompt": "audit our Sentry config for PII",
+          "owner": "sentry-hygiene"
+        }
+      ]
+    }
+  }
+}

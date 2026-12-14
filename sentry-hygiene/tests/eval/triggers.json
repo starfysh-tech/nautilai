@@ -1,0 +1,30 @@
+{
+  "skills": {
+    "sentry-hygiene": {
+      "positive": [
+        {
+          "prompt": "is Sentry set up correctly in this repo",
+          "top_k": 3
+        },
+        {
+          "prompt": "add error tracking to the checkout code path",
+          "top_k": 3
+        },
+        {
+          "prompt": "validate our Sentry config against the SDK docs",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "check my hooks",
+          "owner": "cc-validate-hooks"
+        },
+        {
+          "prompt": "scan for PHI before the release",
+          "owner": "phi-scan"
+        }
+      ]
+    }
+  }
+}
