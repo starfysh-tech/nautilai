@@ -86,6 +86,7 @@ LANGS = {
     "nix": dict(line=["#"], block=[("/*", "*/")], strings=['"'], multi=["''"]),
     "sql": dict(line=["--"], block=[("/*", "*/")], strings=["'"]),
     "lua": dict(line=["--"], block=[("--[[", "]]")], strings=['"', "'"]),
+    "applescript": dict(line=["--", "#"], block=[("(*", "*)")], strings=['"']),
     "haskell": dict(line=["--"], block=[("{-", "-}")], strings=['"']),
     "powershell": dict(line=["#"], block=[("<#", "#>")], strings=['"', "'"], ws=["#"]),
     "html": dict(line=[], block=[("<!--", "-->")], strings=[]),
@@ -106,7 +107,7 @@ EXT = {
     ".ex": "elixir", ".exs": "elixir",
     ".yml": "yaml", ".yaml": "yaml", ".toml": "toml", ".tf": "hcl", ".hcl": "hcl",
     ".nix": "nix", ".cmake": "make", ".mk": "make",
-    ".sql": "sql", ".lua": "lua", ".hs": "haskell", ".ps1": "powershell", ".psm1": "powershell",
+    ".sql": "sql", ".lua": "lua", ".applescript": "applescript", ".hs": "haskell", ".ps1": "powershell", ".psm1": "powershell",
     ".html": "html", ".htm": "html", ".xml": "html", ".svg": "html", ".vue": "html",
     ".svelte": "html", ".xhtml": "html", ".plist": "html",
     ".css": "css", ".scss": "scss", ".less": "scss", ".sass": "scss",
@@ -435,7 +436,7 @@ ISSUE_RE = re.compile(r"(?:(?<![\w&/])#\d{2,}\b|\bgh-\d+\b|/issues/\d+|/pull/\d+
                       r"[A-Z][A-Z0-9]{1,9}-\d+\b)")
 TODO_RE = re.compile(r"(?<![\w-])(TODO|FIXME|HACK|XXX|@todo)\b")
 TODO_OWNER_RE = re.compile(r"(TODO|FIXME|HACK|XXX)\s*(\([^)]+\)|\[[^\]]+\]|@[\w.-]+|:\s*@[\w.-]+)")
-COPIED_RE = re.compile(r"\b(copied|taken|borrowed|adapted|lifted|ported|stolen|cribbed)\s+"
+COPIED_RE = re.compile(r"\b(copied|borrowed|adapted|ported|stolen|cribbed)\s+"
                        r"(straight\s+)?from\b|stack\s?overflow|\bSO answer\b", re.I)
 WARNING_RE = re.compile(r"(not expected to understand|don'?t (touch|change|modify)|do not "
                         r"(touch|change|modify)|black magic|\bmagic\b|here be dragons|no idea why|"
@@ -476,6 +477,17 @@ def code_like(line):
     words = re.findall(r"[A-Za-z]+", s)
     stop = sum(1 for w in words if w.lower() in STOP)
     if s.endswith((".", "?", "!")) and not s.endswith((")", "...")) and stop >= 2:
+        return False
+    if re.search(r"[a-z]{2}[.?!] +[A-Z][a-z]", s) and stop >= 2:
+        return False
+    # Four plain words in a row reads as a sentence, not code (imports aside).
+    if (re.search(r"(?:\b[A-Za-z][a-z]*\b ){3}[A-Za-z][a-z]*\b", s)
+            and not re.match(r"^(?:import|from|export|package|using|select|insert|update|"
+                             r"delete|create|drop|alter|with|return|if|elif|else|for|while)\b",
+                             s, re.I)):
+        return False
+    # "Risk = volume / 3000" documents a formula; code names rarely start Title-case.
+    if re.match(r"^[A-Z][a-z]+\s*=\s*[^=]", s):
         return False
     if s.endswith((";", "{", "}", "};", "});", "),", "],")) or s in ("}", "]", ")", "end"):
         return True
@@ -639,9 +651,13 @@ def check_comment(c, ft, comment_lines):
                 continue
             if run:
                 body = dict(lines)
-                strong = len(run) >= 2 or any(
+                prev = body.get(run[0] - 1, "").strip()
+                in_prose = len(run) == 1 and (
+                    body[run[0]].rstrip().endswith(",") or
+                    (prev and not code_like(prev) and not prev.endswith((".", "!", "?", ":"))))
+                strong = not in_prose and (len(run) >= 2 or any(
                     body[r].rstrip().endswith((";", "{", "}")) or
-                    CODE_STRONG.match(body[r]) for r in run)
+                    CODE_STRONG.match(body[r]) for r in run))
                 if strong:
                     first, last = run[0], run[-1]
                     if c["kind"] == "block":
@@ -959,7 +975,10 @@ def cmd_report(a):
             cur = f["file"]
             L += ["", f"### {cur}", ""]
         loc = f"{f['file']}:{f['line']}" + (f"-{f['end_line']}" if f.get("end_line", f["line"]) != f["line"] else "")
-        line = f"- `{loc}` {f['rule']} {f.get('kind', '')} ({f['disposition']}): {f.get('note') or f.get('why', '')}"
+        note = (f.get("note") or f.get("why", "")).strip()
+        if note and not note.endswith((".", "!", "?")):
+            note += "."
+        line = f"- `{loc}` {f['rule']} {f.get('kind', '')} ({f['disposition']}): {note}"
         if f.get("edit"):
             e = f["edit"]
             line += " Proposed: " + ("delete the comment" if e.get("action") == "delete"

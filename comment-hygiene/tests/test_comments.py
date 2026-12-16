@@ -67,6 +67,8 @@ check("js single-quoted with escape",
       bodies("const s = 'it\\'s // no'; // yes\n", "js") == ["yes"])
 check("js template literal spans lines",
       bodies("const t = `a\n// no\n`; // yes\n", "js") == ["yes"])
+check("applescript line and block comments",
+      bodies('set x to "-- no" -- yes\n(* block *)\n', "applescript") == ["yes", "block"])
 check("python # inside string", bodies('s = "# no"  # yes\n', "python") == ["yes"])
 check("python triple-quoted string is not a comment",
       bodies('x = """\n# no\n"""\n', "python") == [])
@@ -102,6 +104,17 @@ r, _, _ = rules("x = 1\n# result = compute(x)\n# print(result)\ny = 2\n", "pytho
 check("commented-out code block", ("CODE", "commented-out-code", 2) in r, r)
 r, _, _ = rules("# We cache the token here because refresh is slow.\nx = 1\n", "python")
 check("prose is not commented-out code", r == [], r)
+r, _, _ = rules("// the handlers load db.ts and\n// import it transitively. If .env is absent,\n"
+               "// seed a dummy value.\nconst a = 1;\n", "js")
+check("prose line starting with a keyword is not code", r == [], r)
+r, _, _ = rules("# Article files are named NN-<slug(title)>.md;\n# the evals reverse this.\nx = 1\n", "python")
+check("prose ending in ';' is not code", r == [], r)
+r, _, _ = rules("let a = 1\n// Risk = volume / 3000\n// Volume = length * log2(vocabulary)\nlet b = 2\n", "swift")
+check("documented formula is not code", [x for x in r if x[0] == "CODE"] == [], r)
+r, _, _ = rules("x = 1\n# return cached\ny = 2\n", "python")
+check("lone keyword line is still code", ("CODE", "commented-out-code", 2) in r, r)
+r, _, _ = rules("// The token is lifted from the stored URL.\nx();\n", "js")
+check("'lifted from' prose is not R6", [x for x in r if x[0] == "R6"] == [], r)
 r, _, _ = rules("// Don't touch this, it's magic\nx();\n", "js")
 check("R3 warning hint", ("R3", "warning-comment", 1) in r, r)
 r, _, _ = rules('def g(x, y):\n    """Do g.\n\n    Args:\n        x: one\n        z: gone\n    """\n', "python")

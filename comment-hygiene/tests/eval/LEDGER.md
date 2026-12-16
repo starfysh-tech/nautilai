@@ -51,6 +51,20 @@ hard gate: 1
 soft: 13/13 fixtures pass
 ```
 
+## Real-repo trial (2026-12-16, read-only)
+
+Scanned two Starfysh repos without changing them: `linktrail` (54 files, 350
+comments) and `AppletScriptorium` (73 files, 979 comments). Every
+commented-out-code candidate (4 of 4) was prose or a documented formula, and one
+copied-from candidate matched "lifted from" in prose. The scanner now rejects
+lines with a sentence break or four plain words in a row, Title-case formula
+assignments, a lone keyword line that continues a prose paragraph, and drops
+"taken from" and "lifted from" from R6. Unit tests pin each case. After the fix
+neither repo gets a commented-out-code candidate; the R1 restates-code
+candidates on `AppletScriptorium` (`# Parse playlist` above `parse_playlist()`)
+are the article's rule 1. A hand-written triage of those candidates produced an
+8-line patch that applied to a copy and still compiled.
+
 ## Known limitations
 
 - The lexer is a heuristic, not a parser. A JS regex literal containing a quote
