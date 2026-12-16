@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "commitcraft",
-  "version": "2.46.0",
+  "version": "2.47.0",
   "description": "AI git workflow toolkit: conventional commits, issue validation, PR creation, and release guidance through a single skill with seven workflows."
 }

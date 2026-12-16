@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pr-comment-review",
-  "version": "2.46.0",
+  "version": "2.47.0",
   "description": "Process and address review comments on the current pull request — fetch the threads, categorize, implement agreed fixes behind approval gates, push, and reply inline."
 }

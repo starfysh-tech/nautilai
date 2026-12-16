@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "phi-scan",
-  "version": "2.46.0",
+  "version": "2.47.0",
   "description": "Scan a repository for possible PHI on demand. No automatic write guard."
 }
