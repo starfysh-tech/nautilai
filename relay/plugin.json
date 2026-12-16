@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "relay",
-  "version": "2.48.0",
+  "version": "2.48.1",
   "description": "Write or resume a manual project handoff from visible context and verified repository state."
 }

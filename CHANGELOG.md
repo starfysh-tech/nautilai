@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.48.1](https://github.com/starfysh-tech/nautilai/compare/v2.48.0...v2.48.1) (2026-12-16)
+
+
+### Performance
+
+* **comment-hygiene:** speed up docstring detection and tidy helpers ([#214](https://github.com/starfysh-tech/nautilai/issues/214)) ([f13b82d](https://github.com/starfysh-tech/nautilai/commit/f13b82d9530f76b34ea6eca1ce0c275e2372a448))
+
 ## [2.48.0](https://github.com/starfysh-tech/nautilai/compare/v2.47.0...v2.48.0) (2026-12-16)
 
 

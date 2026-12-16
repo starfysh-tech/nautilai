@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "action-first",
-  "version": "2.48.0",
+  "version": "2.48.1",
   "description": "Persistent output-style skill that shapes every response around one doable-now action: lead with the command/step, number and cap multi-step work, restate progress each turn, give concrete time estimates, and cut preamble/recap."
 }

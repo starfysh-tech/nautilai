@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "github-issue-auditor",
-  "version": "2.48.0",
+  "version": "2.48.1",
   "description": "Audit a GitHub repo's issues for cleanup — fuzzy-matched duplicates, orphaned sub-issues, unlabeled or stale items, and inconsistent labels against the repo's own auto-detected taxonomy. Read-only by default; any mutation (close, relabel, comment) is opt-in behind an approval gate."
 }
