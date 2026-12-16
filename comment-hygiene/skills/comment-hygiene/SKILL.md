@@ -5,6 +5,10 @@ argument-hint: "[analyze|report|clean] [path] [--check-links] [--out DIR]"
 allowed-tools: [Read, Glob, Grep, Write, Bash(python3:*), Bash(git status:*), Bash(git apply:*), Bash(git diff:*), Bash(cat:*)]
 ---
 
+> **Codex** — Run the bundled scanner from the target checkout. Keep report output outside the repo and apply the clean patch only after the user's yes in chat.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths.
+
 # Comment hygiene
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

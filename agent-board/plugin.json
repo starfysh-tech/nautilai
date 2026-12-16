@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-board",
+  "version": "2.47.0",
+  "description": "Coordinate cards using a separately configured Agent Board MCP connection."
+}

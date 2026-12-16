@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cc-adoption-audit",
+  "version": "2.47.0",
+  "description": "Audit your Claude Code setup against available features and surface what you're not using but should, plus setup gaps."
+}

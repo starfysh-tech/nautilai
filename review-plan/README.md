@@ -6,6 +6,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add review-plan@nautilai`.
+Invoke `$review-plan:review-plan`.
+
+Use the supplied plan or current conversation and AGENTS.md. Skip Claude plan discovery and companion scripts. Revise a named plan in place or return the revision in chat. Label a solo challenge pass as self-review.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install review-plan@nautilai

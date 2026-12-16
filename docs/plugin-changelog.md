@@ -26,6 +26,13 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
   every comment before and after each edit and refuses any edit that changes what is
   left. ([comment-hygiene](../comment-hygiene#readme))
 
+## 2026-12-15
+
+- **All plugins** — Copying individual skills into Codex left their scripts and
+  workflows behind. The [Codex marketplace](codex.md) installs complete plugins
+  and keeps their versions aligned with Claude Code. See the guide for manual
+  handoffs, on-demand PHI scans and Agent Board setup.
+
 ## 2026-12-11
 
 - **ontology**: validation runs on two outside repos under guidance revision 3 found

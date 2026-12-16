@@ -5,7 +5,7 @@ the owner directs. The owner or a coordinator files cards; a worker leases one c
 reports progress, and finishes it with a result, a question for the owner, or a release. The
 plugin bundles the board's MCP server and a skill that teaches the agent the rules.
 
-Distributed as a plugin via the [**nautilai**](../README.md) marketplace. Claude Code only.
+Distributed as a plugin via the [**nautilai**](../README.md) marketplace. Codex requires a separate MCP connection.
 
 ## What's in it
 
@@ -24,6 +24,15 @@ The board decides what you can do from your token. A worker token sees `next`, `
 `cancel` and `view` across boards; the owner also sees `answer`. A read-only token sees `view`.
 
 ## Install
+
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add agent-board@nautilai`.
+Invoke `$agent-board:agent-board`.
+
+Use the configured agent-board MCP tools. If absent, follow the Codex connection instructions in the setup guide before leasing a card. Skip Claude server setup.
+
+### Claude Code
 
 ```
 /plugin marketplace add starfysh-tech/nautilai

@@ -1,0 +1,272 @@
+{
+  "name": "nautilai",
+  "interface": {
+    "displayName": "Nautilai"
+  },
+  "plugins": [
+    {
+      "name": "commitcraft",
+      "source": {
+        "source": "local",
+        "path": "./commitcraft"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "relay",
+      "source": {
+        "source": "local",
+        "path": "./relay"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "cc-adoption-audit",
+      "source": {
+        "source": "local",
+        "path": "./cc-adoption-audit"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "pr-comment-review",
+      "source": {
+        "source": "local",
+        "path": "./pr-comment-review"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "cc-validate-hooks",
+      "source": {
+        "source": "local",
+        "path": "./cc-validate-hooks"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "cc-skill-audit",
+      "source": {
+        "source": "local",
+        "path": "./cc-skill-audit"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "phi-scan",
+      "source": {
+        "source": "local",
+        "path": "./phi-scan"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "review-plan",
+      "source": {
+        "source": "local",
+        "path": "./review-plan"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "pr-review-deep",
+      "source": {
+        "source": "local",
+        "path": "./pr-review-deep"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "rbac-django",
+      "source": {
+        "source": "local",
+        "path": "./rbac-django"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "frontend-review",
+      "source": {
+        "source": "local",
+        "path": "./frontend-review"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "wireframe",
+      "source": {
+        "source": "local",
+        "path": "./wireframe"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "dep-review",
+      "source": {
+        "source": "local",
+        "path": "./dep-review"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "github-issue-auditor",
+      "source": {
+        "source": "local",
+        "path": "./github-issue-auditor"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "autodev",
+      "source": {
+        "source": "local",
+        "path": "./autodev"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "sentry-hygiene",
+      "source": {
+        "source": "local",
+        "path": "./sentry-hygiene"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "action-first",
+      "source": {
+        "source": "local",
+        "path": "./action-first"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "worktree-lanes",
+      "source": {
+        "source": "local",
+        "path": "./worktree-lanes"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "tech-due-diligence",
+      "source": {
+        "source": "local",
+        "path": "./tech-due-diligence"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "agent-board",
+      "source": {
+        "source": "local",
+        "path": "./agent-board"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "ontology",
+      "source": {
+        "source": "local",
+        "path": "./ontology"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "comment-hygiene",
+      "source": {
+        "source": "local",
+        "path": "./comment-hygiene"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

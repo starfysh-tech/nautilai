@@ -6,7 +6,19 @@ from the Stack Overflow blog post "Best practices for writing code comments"
 model triages them; `clean` shows one comment-only diff and applies it only after
 you say yes.
 
-```
+## Install
+
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add comment-hygiene@nautilai`.
+Invoke `$comment-hygiene:comment-hygiene`.
+
+Run the bundled scanner from the target checkout. Keep report output outside the repo and apply the clean patch only after the user's yes in chat.
+
+### Claude Code
+
+```text
+/plugin marketplace add starfysh-tech/nautilai
 /plugin install comment-hygiene@nautilai
 ```
 

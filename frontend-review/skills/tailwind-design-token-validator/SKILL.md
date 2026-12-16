@@ -7,6 +7,10 @@ context: fork
 allowed-tools: [Read, Glob, Grep, Edit, Bash(python3:*)]
 ---
 
+> **Codex** — Resolve the project theme and CSS variables before classifying utilities. Report unresolved dynamic classes separately.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths. Use the invocation text after the skill name as `$ARGUMENTS`.
+
 # Tailwind Design Token Validator
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

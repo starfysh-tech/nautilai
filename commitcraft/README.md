@@ -1,10 +1,19 @@
 # CommitCraft
 
-AI-powered git workflow toolkit for Claude Code. Handles conventional commits, issue validation, PR creation, and release guidance — through a single skill with six workflows.
+AI-powered git workflow toolkit for Claude Code. Handles conventional commits, issue validation, PR creation, and release guidance — through a single skill with seven workflows.
 
 Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
+
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add commitcraft@nautilai`.
+Invoke `$commitcraft:commitcraft`.
+
+Pass the requested subcommand and arguments to the matching bundled workflow. Use local Git and authenticated gh when GitHub tools are absent. Keep staging scoped to the requested changes.
+
+### Claude Code
 
 ```text
 /plugin marketplace add starfysh-tech/nautilai
@@ -213,7 +222,7 @@ on install.
 | Script invocation | direct (`./script.sh`) | via `bash` (exec bit stripped on install) |
 | Discovery via `search` / `browse` | marketplace | **unreliable** — install by identifier instead |
 
-**`setup` and `check` are Claude Code only.** `commitcraft-setup.sh` is deliberately not
+**`setup` and `check` require Claude Code or Codex.** `commitcraft-setup.sh` is deliberately not
 shipped to Hermes: it provisions repo tooling (`npm install` commitlint/husky, `pip install`
 pre-commit, reading `~/.ssh/*.pub` to configure commit signing), which Hermes' security
 scanner flags as HIGH `exfiltration` + MEDIUM `supply_chain` and blocks with
@@ -268,7 +277,7 @@ them. Requires `git`; `gh` only for the `pr` workflow.
 `${HERMES_SKILL_DIR}`, bundled-script paths arrive literal, and CommitCraft's script calls break.
 This is a user-side setting a skill cannot detect or override. Claude Code is unaffected.
 
-`autodev` is **Claude-only** and is deliberately not published for Hermes.
+`autodev` requires isolated workers and is deliberately not published for Hermes.
 
 ### Update behavior
 

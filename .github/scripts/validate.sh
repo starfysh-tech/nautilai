@@ -45,6 +45,8 @@ step "marketplace sync" bash .github/scripts/check-marketplace-sync.sh
 
 # omp and pi never expand CLAUDE_PLUGIN_ROOT in skill text; every skill
 # using it must carry the adapter line (docs/conventions/dual-runtime.md, rule 9).
+step "Codex marketplace and skills" python3 .github/scripts/check-codex.py
+
 step "omp/pi plugin-root adapter line" bash .github/scripts/check-plugin-root-note.sh
 
 # Each top-level dir with a plugin manifest is a plugin. Validate every one so

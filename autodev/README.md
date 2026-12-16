@@ -7,6 +7,15 @@ homework.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add autodev@nautilai`.
+Invoke `$autodev:autodev`.
+
+Use the scripted lane controller. Substitute an authorized Codex worker in the lane directory for each Haiku worker. If isolated delegation is unavailable, stop at the plan and report the unmet prerequisite. Keep the verification gates and failure limit.
+
+### Claude Code
+
 ```
 /plugin install autodev@nautilai
 ```

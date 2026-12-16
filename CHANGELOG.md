@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.47.0](https://github.com/starfysh-tech/nautilai/compare/v2.46.0...v2.47.0) (2026-12-16)
+
+
+### Features
+
+* **plugins:** add codex support across the nautilai catalog ([#211](https://github.com/starfysh-tech/nautilai/issues/211)) ([001f913](https://github.com/starfysh-tech/nautilai/commit/001f91374c9a0eac22af51e402b4b7c2eadfccc4))
+
 ## [2.46.0](https://github.com/starfysh-tech/nautilai/compare/v2.45.0...v2.46.0) (2026-12-12)
 
 

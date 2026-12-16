@@ -10,6 +10,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add rbac-django@nautilai`.
+Invoke `$rbac-django:rbac-audit-django`, `$rbac-django:rbac-remediation-playbooks`, `$rbac-django:rbac-threat-model`.
+
+Choose the skill for the check you want to run.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install rbac-django@nautilai

@@ -10,6 +10,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add github-issue-auditor@nautilai`.
+Invoke `$github-issue-auditor:github-issue-auditor`.
+
+Use authenticated gh when GitHub tools are unavailable. Inspect issues read-only until the user approves specific tracker changes.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install github-issue-auditor@nautilai

@@ -6,6 +6,10 @@ effort: low
 allowed-tools: [Read, Grep, Glob, Write, Bash(python3:*), Bash(node:*)]
 ---
 
+> **Codex** — Use the requested output mode and bundled validators. If a validator cannot run, report that limitation before presenting the draft.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths.
+
 # Wireframe
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

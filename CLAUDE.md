@@ -8,6 +8,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Layout
 
+Follow the [Codex checklist](docs/codex.md#maintaining-a-plugin) for each plugin, including the portable manifest, marketplace entry and linked release version.
+
 - `.claude-plugin/marketplace.json` — marketplace catalog; every plugin must be listed in its `plugins` array.
 - `<plugin>/.claude-plugin/plugin.json` — per-plugin manifest.
 - `<plugin>/skills/<name>/SKILL.md` + `workflows/*.md` — skill definitions.
