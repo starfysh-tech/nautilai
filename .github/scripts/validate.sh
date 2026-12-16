@@ -10,6 +10,9 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
+# A git hook exports GIT_INDEX_FILE, and suites that build their own temp
+# repos then read this repo's index and fail. Clear it once we're at the root.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 
 missing=()
 for tool in claude jq python3 pipx shellcheck actionlint; do
