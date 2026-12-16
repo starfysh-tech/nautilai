@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.48.0](https://github.com/starfysh-tech/nautilai/compare/v2.47.0...v2.48.0) (2026-12-16)
+
+
+### Features
+
+* **comment-hygiene:** add plugin to analyze and clean up code comments ([#210](https://github.com/starfysh-tech/nautilai/issues/210)) ([686c1aa](https://github.com/starfysh-tech/nautilai/commit/686c1aa6eb36d5c20b0a90a61fda82bddb889686))
+
 ## [2.47.0](https://github.com/starfysh-tech/nautilai/compare/v2.46.0...v2.47.0) (2026-12-16)
 
 
