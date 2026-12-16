@@ -13,7 +13,7 @@ Stdlib only, Python 3.9+. Three subcommands:
       Merge DIR/scan.json with the model's verdicts in DIR/triage.json (optional)
       into DIR/report.md and DIR/findings.json.
 
-  diff DIR [--ids ID,ID] [--dispositions auto-fix,ask-user]
+  diff DIR [--ids ID,ID]
       Build DIR/clean.patch from the edits in DIR/findings.json. Every edit is
       checked: the target must be a comment, the file must have no uncommitted
       changes, and the file with all comments stripped must be identical before
@@ -24,6 +24,7 @@ Network is used only by `scan --check-links`.
 """
 import argparse
 import bisect
+import concurrent.futures
 import datetime
 import difflib
 import fnmatch
@@ -39,6 +40,7 @@ import sys
 import tempfile
 import urllib.parse
 import urllib.request
+from collections import Counter
 
 # --------------------------------------------------------------------------
 # Language table
@@ -119,7 +121,7 @@ NAMES = {
     "Makefile": "make", "GNUmakefile": "make", "makefile": "make", "Dockerfile": "shell",
     "Containerfile": "shell", "Rakefile": "ruby", "Gemfile": "ruby", "Brewfile": "ruby",
     "CMakeLists.txt": "make", "Justfile": "make", "justfile": "make", ".bashrc": "shell",
-    ".zshrc": "shell", ".profile": "shell", ".gitignore": None,
+    ".zshrc": "shell", ".profile": "shell",
 }
 # Files with no comment syntax, or prose: not code, listed separately so the
 # report doesn't call them unscanned code.
@@ -891,12 +893,12 @@ def analyze_text(text, lang):
     comment_lines = set()
     for c in comments:
         comment_lines.update(range(c["start_line"], c["end_line"] + 1))
-    cands, exempt = [], {}
+    cands, exempt = [], Counter()
     for idx, c in enumerate(comments):
         ex = exempt_class(c, ft, idx)
         c["exempt"] = ex
         if ex:
-            exempt[ex] = exempt.get(ex, 0) + 1
+            exempt[ex] += 1
             continue
         for cd in check_comment(c, ft, comment_lines):
             own = "\n".join(t for no, t in c["lines"] if cd["line"] <= no <= cd["end_line"]).strip()
@@ -950,20 +952,24 @@ def _status(url, method, hops=5):
     return status
 
 
+def _link_status(u):
+    """HTTP status for one URL, or an error name when it can't be reached."""
+    try:
+        st = _status(u, "HEAD")
+        if st in (403, 405, 429):
+            st = _status(u, "GET")  # some servers refuse HEAD but serve the page
+        return st
+    except Exception as e:  # noqa: BLE001 - any network failure is "unreachable"
+        return f"error: {e.__class__.__name__}"
+
+
 def check_links(urls, limit=200):
     """Return the HTTP status, or an error name, for each http(s) URL."""
-    status = {}
-    for u in sorted(urls)[:limit]:
-        if urllib.parse.urlsplit(u).scheme not in ("http", "https"):
-            continue  # file:// and custom schemes are never fetched
-        try:
-            st = _status(u, "HEAD")
-            if st in (403, 405, 429):
-                st = _status(u, "GET")  # some servers refuse HEAD but serve the page
-            status[u] = st
-        except Exception as e:  # noqa: BLE001 - any network failure is "unreachable"
-            status[u] = f"error: {e.__class__.__name__}"
-    return status
+    # file:// and custom schemes are never fetched
+    todo = [u for u in sorted(urls)[:limit]
+            if urllib.parse.urlsplit(u).scheme in ("http", "https")]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        return dict(zip(todo, pool.map(_link_status, todo)))
 
 
 class _Scan:
@@ -972,7 +978,7 @@ class _Scan:
     def __init__(self, root, gattr):
         """Start empty tallies for a scan of root."""
         self.root, self.gattr = root, gattr
-        self.not_scanned, self.not_code, self.exempt = {}, {}, {}
+        self.not_scanned, self.not_code, self.exempt = {}, Counter(), Counter()
         self.candidates, self.sample_pool = [], []
         self.urls, self.issues = {}, {}
         self.todo_total = self.scanned = self.comment_total = 0
@@ -991,7 +997,7 @@ class _Scan:
         if not lang:
             ext = os.path.splitext(rel)[1].lower() or os.path.basename(rel)
             if ext in NOT_CODE_EXT or os.path.basename(rel).startswith("."):
-                self.not_code[ext] = self.not_code.get(ext, 0) + 1
+                self.not_code[ext] += 1
             else:
                 self.skip(f"unknown type ({ext})", rel)
             return
@@ -1004,8 +1010,7 @@ class _Scan:
             self.skip(note, rel)
             return
         self.scanned += 1
-        for k, v in exempt.items():
-            self.exempt[k] = self.exempt.get(k, 0) + v
+        self.exempt.update(exempt)
         for c in comments:
             if not c.get("exempt"):
                 self._tally(rel, c, lang)
@@ -1035,8 +1040,7 @@ class _Scan:
         picked = sorted(pool[:n], key=lambda p: (p[0], p[1]["start_line"]))
         return [dict(id=f"S{i:04d}", file=rel, line=c["start_line"], end_line=c["end_line"],
                      lang=lang, comment_kind=c["kind"], trailing=c["trailing"],
-                     text=c["text"][:400], comment_start=c["start_line"],
-                     comment_end=c["end_line"])
+                     text=c["text"][:400])
                 for i, (rel, c, lang) in enumerate(picked, 1)]
 
     def add_dead_links(self, link_status):
@@ -1089,9 +1093,7 @@ def cmd_scan(a):
         candidates=sc.candidates, sample=sample)
     with open(os.path.join(out_dir, "scan.json"), "w") as fh:
         json.dump(result, fh, indent=1)
-    by_rule = {}
-    for d in sc.candidates:
-        by_rule[d["rule"]] = by_rule.get(d["rule"], 0) + 1
+    by_rule = Counter(d["rule"] for d in sc.candidates)
     print(json.dumps(dict(out=out_dir, scan=os.path.join(out_dir, "scan.json"),
                           files_scanned=sc.scanned, comments=sc.comment_total,
                           candidates=len(sc.candidates), by_rule=dict(sorted(by_rule.items())),
@@ -1139,26 +1141,17 @@ def merge_triage(scan, triage):
     if triage is None:
         return [_untriaged(d) for d in scan["candidates"]], {}
     items = {d["id"]: d for d in scan["candidates"] + scan["sample"]}
-    verdicts = triage.get("verdicts", triage if isinstance(triage, list) else [])
-    findings, kept, seen = [], {}, set()
+    verdicts = triage.get("verdicts", [])
+    findings, kept, seen = [], Counter(), set()
     for v in verdicts:
         base = items.get(v.get("id"), {})
         seen.add(v.get("id"))
         if v.get("verdict") == "keep":
-            r = base.get("rule", v.get("rule", "?"))
-            kept[r] = kept.get(r, 0) + 1
+            kept[base.get("rule", v.get("rule", "?"))] += 1
         else:
             findings.append(_triaged(v, base))
     findings += [_untriaged(d) for d in scan["candidates"] if d["id"] not in seen]
     return findings, kept
-
-
-def _count(findings, key):
-    """Count findings by the value of key."""
-    out = {}
-    for f in findings:
-        out[f[key]] = out.get(f[key], 0) + 1
-    return out
 
 
 def _summary_lines(scan, triage, by_rule, by_disp, kept):
@@ -1239,7 +1232,8 @@ def cmd_report(a):
     findings.sort(key=lambda f: (f.get("file", ""), f.get("line", 0)))
     with open(os.path.join(work, "findings.json"), "w") as fh:
         json.dump(dict(root=scan["root"], findings=findings, kept=kept), fh, indent=1)
-    by_rule, by_disp = _count(findings, "rule"), _count(findings, "disposition")
+    by_rule = Counter(f["rule"] for f in findings)
+    by_disp = Counter(f["disposition"] for f in findings)
     L = (_summary_lines(scan, triage, by_rule, by_disp, kept)
          + _inventory_lines(scan, findings) + _findings_lines(findings))
     with open(os.path.join(work, "report.md"), "w") as fh:
@@ -1264,12 +1258,6 @@ def skeleton(text, lang):
     return [ln.rstrip() for ln in "".join(parts).split("\n") if ln.strip()]
 
 
-def _span_col(ft, c, no):
-    """Return the comment's first span and its column on line no."""
-    sp = c["spans"][0]
-    return sp, sp["start"] - ft.starts[no - 1]
-
-
 def _edit_error(e, c):
     """Why edit e can't apply to comment c, or None."""
     no = e["line"]
@@ -1277,8 +1265,8 @@ def _edit_error(e, c):
         return f"line {no}: no editable comment there"
     if c["kind"] == "doc":
         return f"line {no}: doc comments are report-only"
-    expect = (e.get("expect") or "")[:40].strip()
-    if e.get("expect") and not c["text"].startswith(expect) and expect not in c["text"]:
+    expect = (e.get("expect") or "").strip()
+    if expect and expect not in c["text"]:
         return f"line {no}: comment changed since the scan"
     return None
 
@@ -1287,7 +1275,7 @@ def _delete(ft, lines, c, e, drop, repl):
     """Apply a delete edit to lines, returning an error string or None."""
     no, end = e["line"], e.get("end_line") or e["line"]
     if c["trailing"]:
-        sp, col = _span_col(ft, c, no)
+        sp, col = c["spans"][0], c["col"]
         tail = ft.text[sp["end"]:ft.starts[no] - 1 if no < len(ft.starts) else len(ft.text)]
         repl[no] = (lines[no - 1][:col].rstrip() + tail).rstrip()
     elif c["kind"] == "line":
@@ -1297,7 +1285,7 @@ def _delete(ft, lines, c, e, drop, repl):
     elif c["whole_line"]:
         drop.update(range(c["start_line"], c["end_line"] + 1))
     elif c["start_line"] == c["end_line"]:
-        sp, col = _span_col(ft, c, no)
+        sp, col = c["spans"][0], c["col"]
         ln = lines[no - 1]
         repl[no] = (ln[:col] + ln[col + (sp["end"] - sp["start"]):]).rstrip()
     else:
@@ -1305,13 +1293,13 @@ def _delete(ft, lines, c, e, drop, repl):
     return None
 
 
-def _replace(ft, lines, c, e, repl):
+def _replace(lines, c, e, repl):
     """Apply a one-line replace edit, returning an error string or None."""
     no = e["line"]
     new = (e.get("text") or "").strip()
     if not new or "\n" in new or c["start_line"] != c["end_line"] or len(c["spans"]) != 1:
         return f"line {no}: replace needs a one-line comment and one-line text"
-    sp, col = _span_col(ft, c, no)
+    sp, col = c["spans"][0], c["col"]
     if sp.get("close") and sp["close"] in new:
         return f"line {no}: new text contains the comment's closing marker"
     ln = lines[no - 1]
@@ -1336,7 +1324,7 @@ def apply_edits(text, lang, edits):
         if err is None and e["action"] == "delete":
             err = _delete(ft, lines, c, e, drop, repl)
         elif err is None and e["action"] == "replace":
-            err = _replace(ft, lines, c, e, repl)
+            err = _replace(lines, c, e, repl)
         elif err is None:
             err = f"line {e['line']}: unknown action {e['action']}"
         if err:
@@ -1357,13 +1345,13 @@ def unified(rel, old, new):
     return "".join(out)
 
 
-def _selected_edits(findings, ids, disps):
-    """Edits per file for the findings chosen by id, or else by disposition."""
+def _selected_edits(findings, ids):
+    """Edits per file for the findings chosen by id, or else every auto-fix finding."""
     by_file = {}
     for f in findings:
         if not (f.get("edit") or f.get("disposition") == "auto-fix"):
             continue
-        if (f["id"] not in ids) if ids is not None else (f.get("disposition") not in disps):
+        if (f["id"] not in ids) if ids is not None else (f.get("disposition") != "auto-fix"):
             continue
         e = dict(f.get("edit") or {"action": "delete"})
         e["line"] = f["line"]
@@ -1394,19 +1382,20 @@ def _diff_file(root, rel, edits):
         return None, [], _refuse(edits, rel, "file has uncommitted changes")
     with open(path, encoding="utf-8") as fh:
         old = fh.read()
+    base = skeleton(old, lang)
     good, refused = [], []
     for e in edits:
         trial, err = apply_edits(old, lang, [e])
         if err:
             refused += _refuse([e], rel, "; ".join(err))
-        elif skeleton(trial, lang) != skeleton(old, lang):
+        elif skeleton(trial, lang) != base:
             refused += _refuse([e], rel, "edit would change code")
         else:
             good.append(e)
     if not good:
         return None, [], refused
     new, errs = apply_edits(old, lang, good)
-    if errs or skeleton(new, lang) != skeleton(old, lang):
+    if errs or skeleton(new, lang) != base:
         reason = "edits conflict: " + "; ".join(errs or ["code changed"])
         return None, [], refused + _refuse(good, rel, reason)
     applied = [dict(id=e["id"], file=rel, line=e["line"], action=e["action"]) for e in good]
@@ -1419,9 +1408,8 @@ def cmd_diff(a):
     data = read_json(work, "findings.json")
     root = data["root"]
     ids = set(a.ids.split(",")) if a.ids else None
-    disps = set(a.dispositions.split(",")) if a.dispositions else {"auto-fix"}
     patch, applied, refused = [], [], []
-    for rel, edits in sorted(_selected_edits(data["findings"], ids, disps).items()):
+    for rel, edits in sorted(_selected_edits(data["findings"], ids).items()):
         p, ok, bad = _diff_file(root, rel, edits)
         if p:
             patch.append(p)
@@ -1449,7 +1437,6 @@ def main(argv=None):
     d = sub.add_parser("diff")
     d.add_argument("dir")
     d.add_argument("--ids")
-    d.add_argument("--dispositions")
     a = p.parse_args(argv)
     return {"scan": cmd_scan, "report": cmd_report, "diff": cmd_diff}[a.cmd](a)
 

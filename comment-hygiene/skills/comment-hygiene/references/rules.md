@@ -71,7 +71,7 @@ for, and when to keep the comment.
 ## Also checked
 
 - Commented-out code: runs of comment lines that parse like code. Git keeps the
-  history, so this is `auto-fix`, but keep blocks that are clearly examples or
+  history, but keep blocks that are clearly examples or
   documentation (usage snippets in a module header).
 - Stale comments: docstrings whose parameter names no longer match the
   function, and comments you can see contradicting the code next to them.

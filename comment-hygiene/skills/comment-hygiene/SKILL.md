@@ -55,8 +55,8 @@ nine rules to what to look for and when to keep a comment.
    that excuses an unclear name), R4 (confusing), R5 (unidiomatic code with no
    why), and stale comments that contradict the code. Add a finding only when
    you can point at the line and say what is wrong.
-4. For each finding, set a disposition (below) and, when the fix touches only
-   the comment, an `edit`: `{"action": "delete"}` or
+4. For each finding, check its disposition (below) and, when the fix touches only
+   the comment, add an `edit`: `{"action": "delete"}` or
    `{"action": "replace", "text": "<one-line comment text, no markers>"}`.
    A fix that needs a code change (rename a variable, delete dead code) goes in
    `suggestion` as text. It is never an edit.
@@ -64,7 +64,7 @@ nine rules to what to look for and when to keep a comment.
 
 ```json
 {"verdicts": [
-  {"id": "C0003", "verdict": "finding", "disposition": "auto-fix",
+  {"id": "C0003", "verdict": "finding",
    "note": "`} // if` labels the brace it closes", "edit": {"action": "delete"}},
   {"id": "C0007", "verdict": "keep", "note": "explains a timeout, not the code"},
   {"id": "S0012", "verdict": "finding", "rule": "R4", "disposition": "ask-user",
@@ -73,13 +73,8 @@ nine rules to what to look for and when to keep a comment.
 ]}
 ```
 
-Dispositions follow the repo's finding-dispositions convention:
-
-| Finding | Disposition |
-|---|---|
-| End-of-block label (R1), commented-out code | `auto-fix` (still only through the diff and a yes) |
-| Everything you judged: restating comments, R2 to R7, R9, stale | `ask-user` |
-| TODO total, link and issue inventories, exempt counts, files not scanned | `report` |
+Each candidate already carries its `disposition`; keep it. A finding you add
+from the sample is `ask-user`, so set that on it.
 
 Never resolve an `ask-user` finding yourself. Propose its edit; the user decides.
 
