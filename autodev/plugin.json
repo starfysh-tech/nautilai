@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "autodev",
-  "version": "2.47.0",
+  "version": "2.48.0",
   "description": "Run a bounded test-first development loop with isolated scripted worktrees and verification."
 }
