@@ -33,6 +33,7 @@ body:
         - tech-due-diligence
         - agent-board
         - ontology
+        - comment-hygiene
     validations:
       required: true
   - type: input

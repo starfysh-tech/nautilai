@@ -85,6 +85,8 @@ step "rbac-django route-scan tests" python3 rbac-django/tests/test_route_scan.py
 step "tech-due-diligence inventory tests" python3 tech-due-diligence/tests/test_inventory.py
 step "tech-due-diligence config-secrets tests" python3 tech-due-diligence/tests/test_config_secrets.py
 step "ontology engine tests" python3 ontology/tests/test_ontology.py
+step "comment-hygiene scanner tests" python3 comment-hygiene/tests/test_comments.py
+step "comment-hygiene eval" bash comment-hygiene/tests/eval/grade.sh
 
 # Trigger-routing eval: ranks each <plugin>/tests/eval/triggers.json prompt
 # against every auto-firing skill's description (stdlib TF-IDF, no model).
