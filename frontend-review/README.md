@@ -16,6 +16,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add frontend-review@nautilai`.
+Invoke `$frontend-review:react-component-architecture`, `$frontend-review:tailwind-design-token-validator`.
+
+Choose the skill for the check you want to run.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install frontend-review@nautilai

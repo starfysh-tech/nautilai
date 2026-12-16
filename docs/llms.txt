@@ -19,19 +19,28 @@ Install in Hermes Agent — no tap, no marketplace, install by identifier:
 hermes skills install skills-sh/starfysh-tech/nautilai/<skill>
 ```
 
-## Plugins — both runtimes
+## Codex
+
+All plugins install with `codex plugin marketplace add starfysh-tech/nautilai`
+once, then `codex plugin add <name>@nautilai`. Invoke `$plugin:skill`.
+Read [Codex differences](https://github.com/starfysh-tech/nautilai/blob/main/docs/codex.md)
+before use. Relay uses manual handoffs, PHI Scan runs on demand, Agent Board
+needs a separately configured MCP server and AutoDev needs isolated workers.
+The cc-* audits still target Claude. Claude hook behavior below applies only in Claude.
+
+## Plugins — Claude Code, Codex and Hermes Agent
 
 These install in Claude Code and Hermes Agent. Hermes identifiers are listed explicitly;
 they resolve through skills.sh, which indexes this public repo automatically.
 
-- [commitcraft](https://starfysh-tech.github.io/nautilai/plugins/commitcraft.html): Conventional commits, PR creation, and release guidance. Seven workflows in Claude Code (`commit`, `push`, `pr`, `ready`, `release`, `setup`, `check`); **five in Hermes** — `setup` and `check` are Claude-only (see Notes). Never uses `git add -A`, never `--no-verify`, treats hook failures as hard stops. Issue tracking is configurable and can be disabled (`ticket_tool: none`). Hermes: `skills-sh/starfysh-tech/nautilai/commitcraft`
+- [commitcraft](https://starfysh-tech.github.io/nautilai/plugins/commitcraft.html): Conventional commits, PR creation, and release guidance. Seven workflows in Claude Code (`commit`, `push`, `pr`, `ready`, `release`, `setup`, `check`); **five in Hermes** — `setup` and `check` require Claude Code or Codex (see Notes). Never uses `git add -A`, never `--no-verify`, treats hook failures as hard stops. Issue tracking is configurable and can be disabled (`ticket_tool: none`). Hermes: `skills-sh/starfysh-tech/nautilai/commitcraft`
 - [review-plan](https://starfysh-tech.github.io/nautilai/plugins/review-plan.html): Validates an implementation plan against the actual codebase and shrinks it to the smallest correct version, then has a fresh read-only subagent try to disprove its assumptions and plan changes (statuses `holds` / `fails` / `unverified` / `needs you`). Hermes: `skills-sh/starfysh-tech/nautilai/review-plan`
 - [pr-review-deep](https://starfysh-tech.github.io/nautilai/plugins/pr-review-deep.html): Application-architecture review of a branch or PR — layering, module boundaries, dependency direction, type contracts; finds whole branches/layers/modes to delete, not rearrange. One line per finding (`file:L<line>: <severity> <tag>: …`) with cited evidence and a closing `Verdict:` line; proposes restructurings, never performs them. Correctness bugs, security, tests, and coverage are out of scope (not hunted; data-loss risk stays in scope), so pair it with a correctness/security reviewer when you need those. Hermes: `skills-sh/starfysh-tech/nautilai/pr-review-deep`
 - [pr-comment-review](https://starfysh-tech.github.io/nautilai/plugins/pr-comment-review.html): Fetches PR review threads, categorizes them, implements agreed fixes behind approval gates, pushes, replies inline. Hermes: `skills-sh/starfysh-tech/nautilai/pr-comment-review`
 - [dep-review](https://starfysh-tech.github.io/nautilai/plugins/dep-review.html): Triages Dependabot PRs with AUTO-MERGE / MERGE / SKIP / INVESTIGATE verdicts grounded in the diff and real codebase usage. Hermes: `skills-sh/starfysh-tech/nautilai/dep-review`
 - [tech-due-diligence](https://starfysh-tech.github.io/nautilai/plugins/tech-due-diligence.html): Technical due diligence for any git repo and any stack. A stdlib inventory script (`git ls-files`-scoped) picks the scanners: gitleaks over full history, semgrep `p/default` plus language and framework packs, osv-scanner (vulnerabilities and licenses) or per-lockfile audits, `trivy image --image-src remote` for named container images, hadolint/checkov. Triage and the code read run in parallel subagent lanes, one per area; every Critical and High finding is re-read before it reaches the report. Stack packs: Django, React/Next.js/Vue/Angular, Apple apps, Android, Go, Rust, Rails, Spring Boot, Express/NestJS, Flask/FastAPI, and one built at run time for any other detected stack. `--mode owner` (default) writes an ordered fix list; `--mode buyer` opens with an investment summary (verdict, strengths, top risks with business impact, deal impact, estimated S/M/L remediation, conditions to close, area status) and one follow-up list for the seller; `--claims <file>` checks seller claims; `--allow-accounts` permits account queries; `--quick` covers secrets, dependencies, and licenses only. Every area reports `RAN` / `PARTIAL` / `NOT RUN: <reason>` / `N/A`. Hermes: `skills-sh/starfysh-tech/nautilai/tech-due-diligence`
 
-## Plugins — Claude Code only
+## Plugins — Claude Code and Codex
 
 - [autodev](https://starfysh-tech.github.io/nautilai/plugins/autodev.html): Bounded test-driven development loop for plans and tickets — launch checkpoint, red tests committed one slice at a time, worktree lanes, worker subagents, script-based verification, guard mutation checks, hard 3-failure escalation per slice. Needs a TDD profile at `.claude/autodev.md` (`/autodev --setup` writes it; a user must approve it, so `--unattended` with no profile reports `awaiting_setup` and stops). Flags: `--setup`, `--plan-only`, `--review-tests`, `--unattended`. **Not portable to Hermes**: Hermes has a subagent primitive (`delegate_task`) but no git-worktree isolation, and autodev's parallel lanes need an isolated worktree each for clean per-attempt rollback.
 - [relay](https://starfysh-tech.github.io/nautilai/plugins/relay.html): Transcript-grounded handoff documents a fresh session picks up automatically, plus context recovery after auto-compaction.
@@ -62,7 +71,7 @@ docs over these will waste your time — several of their claims did not hold.
 - **`hermes skills update` detects drift by content, not version.** Upstream fixes reach installed users with no version bump required.
 - **Hermes' tool sandbox has a truncated `PATH`** (`/usr/local/bin:/bin:/sbin:/usr/bin:/usr/sbin`) — no Homebrew. A bare `gh` is unfindable there even when installed. nautilai's scripts probe the well-known locations; if you write a skill that shells out to a Homebrew-installed tool, do the same.
 - **Hermes strips the executable bit on install.** Bundled scripts must be invoked as `bash <path>`, never called directly. A direct call returns `Permission denied`.
-- **Hermes HAS a subagent primitive — `delegate_task`** (verified against the binary, July 2026; the earlier "no subagents" claim was wrong). A loaded skill drives it by stating fan-out *intent* ("delegate each analysis to a subagent"); the active agent calls `delegate_task` itself — the skill never names the tool, and must not. Leaf subagents get `terminal`/`file` (git works; a test runner works only if installed) and return a summary only (both verified). **They share the parent's one working directory — there is no git-worktree isolation**, so parallel file-*editing* workers collide. That is why `autodev` stays Claude-only; read-only review fan-out (`review-plan`, `dep-review`, `pr-comment-review`) ports fine. Doc-stated but unverified: fully-fresh child context, and the concurrency=3 / depth=1 caps — write adapters so the parent passes all context in `goal`/`context` regardless.
+- **Hermes HAS a subagent primitive — `delegate_task`** (verified against the binary, July 2026; the earlier "no subagents" claim was wrong). A loaded skill drives it by stating fan-out *intent* ("delegate each analysis to a subagent"); the active agent calls `delegate_task` itself — the skill never names the tool, and must not. Leaf subagents get `terminal`/`file` (git works; a test runner works only if installed) and return a summary only (both verified). **They share the parent's one working directory — there is no git-worktree isolation**, so parallel file-*editing* workers collide. That is why `autodev` stays unsupported in Hermes; read-only review fan-out (`review-plan`, `dep-review`, `pr-comment-review`) ports fine. Doc-stated but unverified: fully-fresh child context, and the concurrency=3 / depth=1 caps — write adapters so the parent passes all context in `goal`/`context` regardless.
 - **`${CLAUDE_PLUGIN_ROOT}` is not a shell variable.** It is not exported to Bash and is not substituted inside workflow files — running it verbatim yields `/scripts/foo.sh` and exit 127. Claude resolves it from context. `${HERMES_SKILL_DIR}` *is* substituted by Hermes, including inside fenced code blocks.
 - **A skill serves both runtimes via a "Resource paths" adapter section.** Each runtime substitutes only its own token and leaves the other as literal text, so the resolved line is the one to follow. Never substitute a token yourself and never fall back to a relative path.
 - **omp and pi leave `CLAUDE_PLUGIN_ROOT` unexpanded everywhere** — in `SKILL.md` too, not just workflow files. Each skill that uses it carries an "omp / pi" line under its title: replace the variable with the parent of the skill's `skills/` directory, in that file and every file it sends you to. That is the one sanctioned substitution; on Claude Code and Hermes, still never substitute.
@@ -70,7 +79,7 @@ docs over these will waste your time — several of their claims did not hold.
 
 ## Notes for agents — sentry-hygiene
 
-Claude Code only. Two workflows, both repo-only.
+Two workflows, both repo-only.
 
 - **This plugin is complementary to the official `sentry` plugin, not a replacement.** If a task is "set up a Sentry SDK" or "fix/triage/investigate a production issue," that is the official plugin's job (`sentry-sdk-setup`, `sentry-fix-issues`). `sentry-hygiene` does the two things it doesn't: `audit` (validate an existing setup vs docs) and `instrument` (add/fix capture behind the inbound-PII gate).
 - **Neither workflow calls a Sentry MCP server.** Both read the repo and the docs only. Do not reach for issue data here; there is no MCP surface.
@@ -79,14 +88,14 @@ Claude Code only. Two workflows, both repo-only.
 
 ## Notes for agents — action-first
 
-Claude Code only. `disable-model-invocation: true` — the model never triggers this on its
+`disable-model-invocation: true` — the model never triggers this on its
 own from conversational cues; it activates only via explicit `/action-first`. Once on, it
 persists across turns and topics until the user says "stop action-first" or "normal mode" —
 don't let it lapse on its own after a few responses.
 
 ## Notes for agents — relay
 
-Claude Code only. After an auto-compaction, relay's SessionStart hook injects the user's
+In Claude Code, after an auto-compaction, relay's SessionStart hook injects the user's
 own messages from the segment that compaction just summarized (capped at 6,000
 characters, requirements and newest kept first); treat them as
 requirements still in force. A later prompt may carry the Haiku narrative of decisions and
@@ -100,7 +109,7 @@ agent in the loop: it has no Goal or Next steps and its narrative bullets are un
 
 ## Notes for agents — rbac-django
 
-Claude Code only. The audit scanner emits a `routes` array and a `route_clusters`
+The audit scanner emits a `routes` array and a `route_clusters`
 array alongside the viewset/permission inventory. Both have rules that are easy to
 get wrong by "helping".
 
@@ -128,7 +137,7 @@ get wrong by "helping".
 
 ## Notes for agents — wireframe
 
-Claude Code only. Mermaid mode validates every diagram before showing it, via a bundled
+Mermaid mode validates every diagram before showing it, via a bundled
 renderer at `${CLAUDE_PLUGIN_ROOT}/skills/wireframe/scripts/mermaid-ascii.mjs` (takes a
 file path or `-` for stdin).
 
@@ -152,7 +161,7 @@ file path or `-` for stdin).
 
 ## Notes for agents — worktree-lanes
 
-Claude Code only. Run the engine as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lane" <verb>`
+Run the engine as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lane" <verb>`
 from inside the repo; never hand-run `git worktree add/remove` on its lanes or edit
 `<LANE_ROOT>/.state/`. The engine exits non-zero on every failure, including a failing
 recipe hook — report the error rather than retrying around it.
@@ -182,7 +191,7 @@ Both runtimes. The script and references live in the skill directory, so Hermes 
 
 ## Notes for agents — agent-board
 
-Claude Code only. The plugin's `.mcp.json` declares the server; Hermes does not read it, so
+In Claude Code, the plugin's `.mcp.json` declares the server; Hermes does not read it, so
 the skill alone would describe tools a Hermes agent does not have.
 
 - **The tool list is the role.** A worker token shows `next`, `progress`, `block`, `done`,
@@ -212,7 +221,7 @@ the skill alone would describe tools a Hermes agent does not have.
 
 ## Notes for agents — ontology
 
-Claude Code only (omp/pi via the adapter line). Hermes would need `scripts/` and `templates/`
+Hermes would need `scripts/` and `templates/`
 mirrored into the skill directory; that mirror does not exist yet.
 
 - **Run `status` first.** No store means no map: mention `/ontology setup` once and carry on.

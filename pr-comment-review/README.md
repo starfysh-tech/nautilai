@@ -6,6 +6,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add pr-comment-review@nautilai`.
+Invoke `$pr-comment-review:pr-comment-review`.
+
+Use gh api graphql for review threads when GitHub tools are absent. Keep approval gates for edits and for pushing or posting replies.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install pr-comment-review@nautilai

@@ -6,6 +6,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add cc-validate-hooks@nautilai`.
+Invoke `$cc-validate-hooks:cc-validate-hooks`.
+
+Validate Claude settings only. Keep fixes opt-in and never apply Claude hook schemas to Codex configuration.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install cc-validate-hooks@nautilai

@@ -46,7 +46,18 @@
         <span class="cf-label" aria-hidden="true">Copy</span>
       </button>
     </div>
-    <p class="note">No tap and no marketplace needed in Hermes — <code>hermes skills tap add</code> does not index this repo; install by the identifier above. Hermes ships five of the seven workflows: <code>commit</code>, <code>push</code>, <code>pr</code>, <code>ready</code>, <code>release</code>. <strong><code>setup</code> and <code>check</code> are Claude Code only</strong> — see Requirements.</p>
+    <p class="note">No tap and no marketplace needed in Hermes — <code>hermes skills tap add</code> does not index this repo; install by the identifier above. Hermes ships five of the seven workflows: <code>commit</code>, <code>push</code>, <code>pr</code>, <code>ready</code>, <code>release</code>. <strong><code>setup</code> and <code>check</code> require Claude Code or Codex</strong> — see Requirements.</p>
+    <p class="runtime-label">Codex</p>
+    <div class="copyfield">
+      <code class="cf-code"><span class="prompt">$&nbsp;</span>codex plugin add commitcraft@nautilai</code>
+      <button class="copy-btn" type="button" data-copy="codex plugin add commitcraft@nautilai" aria-label="Copy Codex install command">
+        <svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+        <svg class="ic-fail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <span class="cf-label" aria-hidden="true">Copy</span>
+      </button>
+    </div>
+    <p class="note"><a href="https://github.com/starfysh-tech/nautilai/blob/main/docs/codex.md">Add the marketplace</a> first. Invoke <code>$commitcraft:commitcraft</code> with a subcommand. Codex includes all seven workflows, including setup and check.</p>
   </section>
 
   <section id="what">
@@ -107,7 +118,7 @@
     <h2>Requirements</h2>
     <p><code>git</code>, and <code>gh</code> (authenticated) for GitHub-issue validation, PR creation, and branch-protection provisioning — workflows degrade gracefully when <code>gh</code> is absent rather than blocking. The issue tracker is configurable via <code>setup</code> (github, linear, jira, or none); Linear/Jira read reference keys from the branch name and need no <code>gh</code>. Optional per-repo tooling (commitlint, gitleaks, pre-commit, release-please) is configured by the <code>setup</code> workflow.</p>
     <p>In <strong>Hermes Agent</strong>, <code>commit</code>, <code>push</code>, <code>pr</code>, <code>ready</code>, and <code>release</code> behave identically — a runtime adapter in the skill resolves bundled-script paths per runtime, so neither runtime follows the other's. Hermes strips the executable bit on install, so bundled scripts run via <code>bash</code> there. (CommitCraft has no fan-out step, so Hermes' <code>delegate_task</code> primitive is not used here.) Update with <code>hermes skills check</code> then <code>hermes skills update</code> — Hermes detects drift by <strong>content</strong>, not by version, so upstream fixes arrive with no version bump needed.</p>
-    <p><strong><code>setup</code> and <code>check</code> are Claude Code only.</strong> The setup script provisions repo tooling — <code>npm install</code> commitlint/husky, <code>pip install</code> pre-commit, reading <code>~/.ssh/*.pub</code> to configure signing — which Hermes' security scanner blocks as HIGH <code>exfiltration</code> and MEDIUM <code>supply_chain</code>. That verdict is correct, so the Hermes bundle omits the script rather than asking anyone to <code>--force</code> past a security gate. Hermes users configure a repo once by hand (steps in the <a href="https://github.com/starfysh-tech/nautilai/tree/main/commitcraft#hermes-repo-setup">README</a>), or run <code>/commitcraft setup</code> from Claude Code on the same repo — both runtimes read the resulting config.</p>
+    <p><strong><code>setup</code> and <code>check</code> require Claude Code or Codex.</strong> The setup script provisions repo tooling — <code>npm install</code> commitlint/husky, <code>pip install</code> pre-commit, reading <code>~/.ssh/*.pub</code> to configure signing — which Hermes' security scanner blocks as HIGH <code>exfiltration</code> and MEDIUM <code>supply_chain</code>. That verdict is correct, so the Hermes bundle omits the script rather than asking anyone to <code>--force</code> past a security gate. Hermes users configure a repo once by hand (steps in the <a href="https://github.com/starfysh-tech/nautilai/tree/main/commitcraft#hermes-repo-setup">README</a>), or run <code>/commitcraft setup</code> from Claude Code on the same repo — both runtimes read the resulting config.</p>
   </section>
 
   <footer>

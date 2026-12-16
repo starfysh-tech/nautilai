@@ -5,6 +5,10 @@ allowed-tools: Read, Glob, Grep, Bash, WebFetch, Task
 disable-model-invocation: true
 ---
 
+> **Codex** — Audit Claude Code from Codex. Check the installed Claude CLI and current Anthropic docs. Mark unavailable evidence as unknown.
+>
+> Use authorized Codex workers when available, otherwise run read-only passes sequentially and disclose the lack of independent review.
+
 # CC Adoption Audit
 
 You are running an adoption audit: compare what this user has set up against the **available** Claude Code feature surface, then recommend what to adopt and which setup gaps to close. Be focused and actionable — this is a prioritized audit, not an exhaustive feature dump. It covers both what you should adopt from the full feature surface **and** what shipped recently that you haven't picked up yet.

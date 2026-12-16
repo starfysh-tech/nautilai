@@ -6,6 +6,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add phi-scan@nautilai`.
+Invoke `$phi-scan:phi-scan`.
+
+Run the bundled scanner on demand. The Claude write guard is inactive in Codex. Redact matches from output and reports.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install phi-scan@nautilai

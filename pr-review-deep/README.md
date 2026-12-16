@@ -16,6 +16,15 @@ and error handling, pair it with
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add pr-review-deep@nautilai`.
+Invoke `$pr-review-deep:pr-review-deep`.
+
+Review the branch diff against its actual base. Return architecture findings with source locations and leave implementation files unchanged.
+
+### Claude Code
+
 ```
 /plugin install pr-review-deep@nautilai
 ```

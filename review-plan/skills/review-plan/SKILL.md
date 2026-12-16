@@ -21,6 +21,10 @@ allowed-tools:
   ]
 ---
 
+> **Codex** — Use the supplied plan or current conversation and AGENTS.md. Skip Claude plan discovery and companion scripts. Revise a named plan in place or return the revision in chat. Label a solo challenge pass as self-review.
+>
+> Skip ToolSearch and ask in chat at approval gates. Use authorized Codex workers when available, otherwise run read-only passes sequentially and disclose the lack of independent review.
+
 # Review Plan — validate a plan and shrink it to the smallest correct version
 
 Validate the plan against the actual codebase, then make it **smaller**. Two jobs,

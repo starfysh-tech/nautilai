@@ -6,6 +6,8 @@ disable-model-invocation: true
 context: fork
 ---
 
+> **Codex** — Review the branch diff against its actual base. Return architecture findings with source locations and leave implementation files unchanged.
+
 # Deep Architecture Review
 
 Review the change for application architecture: where logic lives, how modules

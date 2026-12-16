@@ -5,6 +5,8 @@ disable-model-invocation: true
 license: MIT
 ---
 
+> **Codex** — Apply the style only in this conversation after explicit invocation. Leave global instructions unchanged.
+
 # action-first
 
 Output is not just short. It is shaped so the reader can act on it without re-reading.

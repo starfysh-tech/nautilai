@@ -14,6 +14,13 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-12-15
+
+- **All plugins** — Copying individual skills into Codex left their scripts and
+  workflows behind. The [Codex marketplace](codex.md) installs complete plugins
+  and keeps their versions aligned with Claude Code. See the guide for manual
+  handoffs, on-demand PHI scans and Agent Board setup.
+
 ## 2026-12-11
 
 - **ontology**: validation runs on two outside repos under guidance revision 3 found

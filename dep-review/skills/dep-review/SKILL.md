@@ -5,6 +5,10 @@ allowed-tools: Read, Grep, Glob, Task, LSP, Bash(gh:*), Bash(git:*), Bash(npm:*)
 disable-model-invocation: true
 ---
 
+> **Codex** — Use gh for PR diffs and checks. Report AUTO-MERGE as a recommendation unless the user has explicitly authorized merging. Require authorization before closing PRs.
+>
+> Skip ToolSearch and ask in chat at approval gates. Use authorized Codex workers when available, otherwise run read-only passes sequentially and disclose the lack of independent review.
+
 # Dependency Review
 
 Evaluate Dependabot dependency-update PRs and produce a structured verdict per PR —
