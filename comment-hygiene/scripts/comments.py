@@ -1114,7 +1114,7 @@ def _summary_lines(scan, triage, by_rule, by_disp, kept):
 
 def _inventory_lines(scan, findings):
     inv = scan["inventory"]
-    http = sum(1 for u in inv["urls"] if u["url"].startswith("http://"))
+    plain = sum(1 for u in inv["urls"] if u["url"].startswith("http://"))
     dead = sum(1 for u in inv["urls"] if u.get("status") is not None and
                not (isinstance(u["status"], int) and u["status"] < 400))
     unowned = sum(1 for f in findings if f["rule"] == "R9")
@@ -1123,7 +1123,7 @@ def _inventory_lines(scan, findings):
     exempt = ", ".join(f"{k} {v}" for k, v in scan["exempt"].items()) or "none"
     L = ["", "## Inventory", "",
          f"- TODO, FIXME, HACK and XXX markers: {inv['todo_total']} ({unowned} with no owner or issue)",
-         f"- Links in comments: {len(inv['urls'])} unique ({http} use http://" + checked,
+         f"- Links in comments: {len(inv['urls'])} unique ({plain} use http://" + checked,
          f"- Issue references in comments: {len(inv['issue_refs'])} unique",
          "- Skipped as exempt: " + exempt]
     ns = scan["files_not_scanned"]
@@ -1310,13 +1310,16 @@ def _refuse(edits, rel, reason):
 def _diff_file(root, rel, edits):
     """(patch text or None, applied, refused) for one file's edits."""
     lang = lang_of(rel)
+    path = os.path.realpath(os.path.join(root, rel))
+    if os.path.commonpath([path, os.path.realpath(root)]) != os.path.realpath(root):
+        return None, [], _refuse(edits, rel, "path is outside the scanned repo")
     try:
         dirty = git(["status", "--porcelain", "--", rel], root).strip()
     except (RuntimeError, FileNotFoundError):
         dirty = "not a git repo"
     if dirty:
         return None, [], _refuse(edits, rel, "file has uncommitted changes")
-    with open(os.path.join(root, rel), encoding="utf-8") as fh:
+    with open(path, encoding="utf-8") as fh:
         old = fh.read()
     good, refused = [], []
     for e in edits:

@@ -199,6 +199,12 @@ json.dump(dict(root=root2, findings=[
 ]), open(os.path.join(out2, "findings.json"), "w"))
 d = json.loads(run(["diff", out2], root2))
 check("refuses when the comment changed since the scan", d["edits"] == 0 and d["refused"], d)
+json.dump(dict(root=root2, findings=[
+    dict(id="M6", file="../escape.js", line=1, end_line=1, rule="R1", disposition="auto-fix", text="x"),
+]), open(os.path.join(out2, "findings.json"), "w"))
+d = json.loads(run(["diff", out2], root2))
+check("refuses a finding whose path leaves the repo",
+      d["edits"] == 0 and "outside" in d["refused"][0]["reason"], d)
 text = "a = 1  # one\n"
 new, errs = ch.apply_edits(text, "python", [dict(line=1, action="replace", text="one")])
 check("apply_edits keeps the code skeleton", ch.skeleton(new, "python") == ch.skeleton(text, "python") and not errs)
@@ -235,7 +241,7 @@ class _Links(http.server.BaseHTTPRequestHandler):
         self._answer(False)
 
     def log_message(self, *args):
-        pass
+        """Keep request lines out of the test output."""
 
 
 _srv = http.server.HTTPServer(("127.0.0.1", 0), _Links)
