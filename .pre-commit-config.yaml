@@ -11,7 +11,8 @@ repos:
   # so local enforcement matches the commitlint CI workflow exactly (commitizen
   # was more lenient than CI, letting non-conforming messages through locally).
   - repo: https://github.com/alessandrojcm/commitlint-pre-commit-hook
-    rev: v9.25.0
+    # v9.27.0 bundles commitlint 21, matching config-conventional 21 and the CI job.
+    rev: v9.27.0
     hooks:
       - id: commitlint
         stages: [commit-msg]
@@ -28,3 +29,5 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        # Without this it runs again at commit-msg, doubling every commit.
+        stages: [pre-commit]

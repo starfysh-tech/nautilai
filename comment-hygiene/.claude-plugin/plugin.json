@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "comment-hygiene",
+  "displayName": "Comment Hygiene",
+  "version": "2.47.0",
+  "description": "Analyze, report on, and clean up code comments in any repo using Stack Overflow's nine rules: a bundled scanner finds comments that repeat the code, commented-out code, unowned TODOs, copied code with no source, and stale docstrings, the model triages them, and clean applies one comment-only diff after your yes.",
+  "author": {
+    "name": "Randall Noval",
+    "email": "randall@starfysh.net",
+    "url": "https://github.com/starfysh-tech"
+  },
+  "homepage": "https://github.com/starfysh-tech/nautilai/tree/main/comment-hygiene#readme",
+  "repository": "https://github.com/starfysh-tech/nautilai",
+  "license": "MIT",
+  "keywords": [
+    "comments",
+    "code-quality",
+    "todo",
+    "cleanup",
+    "claude-code"
+  ],
+  "skills": "./skills/"
+}

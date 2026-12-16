@@ -62,6 +62,7 @@ is recoverable; a wrong silent edit is not.
 | **autodev `--review-tests`** | *none* (a changed test changes what it proves) | FIRST-U scores, advisory test findings, missing scenarios, coverage gaps | blocking-class test findings (proposed as test-fix lanes) |
 | **github-issue-auditor** | *none by default* (Phase 4 applies only user-approved batches) | the full audit report | every mutation — behind the Phase 4 gate |
 | **tech-due-diligence** | *none* (changes nothing in the audited repo) | every triaged finding, the open questions, and each `NOT RUN` area with its reason | *none* — remediation is the user's call |
+| **comment-hygiene** | end-of-block labels and commented-out code, still only through the shown diff and a yes (`clean`; comment text only, refused if code would change) | TODO total, link and issue-reference inventories, exempt and not-scanned counts | every judged finding: restating comments, R2–R7, unowned TODOs, stale docstrings; code-change suggestions are never edits |
 
 **Noted exception:** autodev's `review-gate` agent is a pipeline-internal gate, not
 a user-facing review — it returns `pass`/`block` with blocking/advisory findings.
