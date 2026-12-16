@@ -338,7 +338,7 @@ xr guard "$E" "$EL" "$TMP/remove_guard.patch" tests/weak_test.sh; assert "guard:
 xr guard "$E" "$EL" "$TMP/bad.patch" tests/guard_test.sh; assert "guard: patch that does not apply -> error" "2" "$?"
 xr guard "$E" "$EL" "$TMP/remove_guard.patch" tests/red_test.sh; assert "guard: test red before removal -> error" "2" "$?"
 cmp -s "$E/src/guard.sh" "$TMP/guard.orig"; assert "guard: lane worktree untouched" "0" "$?"
-git -C "$E" worktree list | grep -q guard; assert "guard: throwaway worktree removed" "1" "$?"
+git -C "$E" worktree list | grep guard >/dev/null; assert "guard: throwaway worktree removed" "1" "$?"
 
 # =============================================================================
 echo "=== verify.sh pipeline ==="
@@ -424,7 +424,7 @@ open(p,'w').write(s.replace("---\n", "---\ntest_file: sh {file}\n", 1))
 PY
 out=$(cd "$V" && bash "$SCRIPTS_DIR/verify.sh" "$V" "$VL" 2>&1); rc=$?
 assert "verify: missing lint key still passes" "0" "$rc"
-printf '%s\n' "$out" | grep -q 'skipped: no lint in TDD profile'; assert "verify: missing lint key is logged" "0" "$?"
+grep -q 'skipped: no lint in TDD profile' <<< "$out"; assert "verify: missing lint key is logged" "0" "$?"
 
 # A present-but-empty key is a profile error, never a silent skip.
 cat > "$VL/profile.md" <<EOF
@@ -510,7 +510,7 @@ cl red "test(widget): add red test for count" tests/a_test.sh; assert "commit: r
 assert "commit: subject is the given subject" "test(widget): add red test for count" "$(git -C "$K" log -1 --format=%s)"
 git -C "$K" ls-files --error-unmatch coverage.xml >/dev/null 2>&1; assert "commit: unlisted stray file not staged" "1" "$?"
 assert "commit: red records red_sha" "$(git -C "$K" rev-parse HEAD)" "$(kctl get k red_sha)"
-git -C "$K" log -1 --format=%B | grep -qi 'co-authored-by'; assert "commit: no attribution footer" "1" "$?"
+git -C "$K" log -1 --format=%B | grep -i 'co-authored-by' >/dev/null; assert "commit: no attribution footer" "1" "$?"
 
 printf 'x\n' > "$K/a.txt"
 cl green "Fix: Bad Subject." a.txt; assert "commit: non-conventional subject rejected" "2" "$?"
@@ -568,7 +568,7 @@ assert "drop: worktree clean" "" "$(git -C "$DW" status --porcelain)"
 assert "drop: shared red file back to slice 1" "$slice1" "$(cat "$DW/tests/s_test.sh")"
 [ -e "$DW/tests/n_test.sh" ] && gone=0 || gone=1; assert "drop: slice-only red file removed" "1" "$gone"
 grep -qx 'tests/n_test.sh' "$DL/red_tests.txt"; assert "drop: removed file leaves red_tests.txt" "1" "$?"
-git -C "$DW" log -1 --format=%s | grep -q '^revert(autodev): drop slice'; assert "drop: revert commit subject" "0" "$?"
+git -C "$DW" log -1 --format=%s | grep '^revert(autodev): drop slice' >/dev/null; assert "drop: revert commit subject" "0" "$?"
 assert "drop: red_sha moves to the revert" "$(git -C "$DW" rev-parse HEAD)" "$(dctl get dl red_sha)"
 assert "drop: lane continues" "continue" "$(dctl check dl)"
 grep -q 'advisor kept the current rule' "$DL/dropped.md"; assert "drop: reason logged" "0" "$?"

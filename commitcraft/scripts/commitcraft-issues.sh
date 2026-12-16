@@ -135,7 +135,7 @@ LABELS=$(echo "$ISSUE_JSON" | jq -r '[.labels[].name] | join(",")' 2>/dev/null |
 BODY=$(echo "$ISSUE_JSON" | jq -r '.body // ""')
 
 # Check for blocking labels
-if echo "$LABELS" | grep -qiE "blocked|on-hold|needs-discussion"; then
+if grep -qiE "blocked|on-hold|needs-discussion" <<< "$LABELS"; then
     echo "STATUS: BLOCKED"
     echo "ISSUE: $ISSUE_NUM"
     echo "TITLE: $TITLE"

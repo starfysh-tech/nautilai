@@ -73,7 +73,7 @@ while IFS=$'\t' read -r fixture exp_err exp_warn signature _ || [[ -n "$fixture"
   reason=""
   [[ "$act_err"  = "$exp_err"  ]] || reason+="errors ${act_err}!=${exp_err}; "
   [[ "$act_warn" = "$exp_warn" ]] || reason+="warnings ${act_warn}!=${exp_warn}; "
-  if [[ "$signature" != "-" ]] && ! printf '%s' "$out" | grep -qF -- "$signature"; then
+  if [[ "$signature" != "-" ]] && ! grep -qF -- "$signature" <<< "$out"; then
     reason+="signature not found: '${signature}'; "
   fi
 

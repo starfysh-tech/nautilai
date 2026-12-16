@@ -635,7 +635,7 @@ assert_contains "compact-recover: cap keeps the newest message" "$outb" "NEWEST-
 assert_not_contains "compact-recover: cap drops the oldest plain message" "$outb" "PLAIN-01"
 assert_not_contains "compact-recover: cap drops old plain messages" "$outb" "PLAIN-03"
 assert_true "compact-recover: cap states the omitted count" \
-    "$(printf '%s' "$outb" | grep -Eq '^\[[1-9][0-9]* of 40 messages omitted'; echo $?)"
+    "$(grep -Eq '^\[[1-9][0-9]* of 40 messages omitted' <<< "$outb"; echo $?)"
 assert_contains "compact-recover: kept messages keep their numbers" "$outb" "40. NEWEST-MSG"
 
 # 1g. RELAY_NARRATIVE=off (spc_recover's setting) writes no segment copy

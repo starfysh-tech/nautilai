@@ -276,7 +276,7 @@ acquire_lock() {
 release_lock() { rm -rf "$LOCK"; HAVE_LOCK="false"; }
 
 # Is the lane a registered worktree of this repo (not just some directory)?
-registered() { git -C "$MAIN" worktree list --porcelain | grep -qxF "worktree $1"; }
+registered() { git -C "$MAIN" worktree list --porcelain | grep -xF "worktree $1" >/dev/null; }
 
 # State is stale when it has no registered worktree — unless it is a fresh
 # reservation (phase allocated) whose opening process is still alive.

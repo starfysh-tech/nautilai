@@ -69,13 +69,13 @@ manifest_never_released() {
     [ -f "$MANIFEST" ] || return 0   # missing manifest
     # Released if ANY package has a non-0.0.0 version — a monorepo can mix a freshly
     # added 0.0.0 package with already-released ones.
-    grep -E '"[0-9]+\.[0-9]+\.[0-9]+"' "$MANIFEST" | grep -vq '"0\.0\.0"' && return 1
+    grep -E '"[0-9]+\.[0-9]+\.[0-9]+"' "$MANIFEST" | grep -v '"0\.0\.0"' >/dev/null && return 1
     return 0   # only 0.0.0 (or no parseable version) -> never released
 }
 
 if manifest_never_released; then
     if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-        if gh label list --limit 100 --json name -q '.[].name' 2>/dev/null | grep -q '^autorelease'; then
+        if gh label list --limit 100 --json name -q '.[].name' 2>/dev/null | grep '^autorelease' >/dev/null; then
             emit FUNCTIONAL "manifest at 0.0.0 but release-please labels exist (it has run here before)"
         fi
         emit DISABLED "manifest at 0.0.0 and no release-please history (no autorelease label) — never cut a release"
