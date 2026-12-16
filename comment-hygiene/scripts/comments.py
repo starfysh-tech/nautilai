@@ -794,7 +794,8 @@ def work_dir(path, need):
 
 
 def read_json(work, name):
-    with open(os.path.join(work, name), encoding="utf-8") as fh:
+    path = os.path.realpath(os.path.join(work, name))
+    with open(path, encoding="utf-8") as fh:
         return json.load(fh)
 
 
