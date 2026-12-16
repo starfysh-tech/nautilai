@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Self-contained tests for comment-hygiene's comments.py.
 
-Builds throwaway git repos under a temp dir. No network, no third-party runner.
+Builds throwaway git repos under a temp dir. No network beyond a loopback
+server, no third-party runner.
 Run directly:
 
     python3 comment-hygiene/tests/test_comments.py
 """
+import http.server
 import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 # Loaded by path: the script ships standalone, not as an importable package.
@@ -210,6 +213,43 @@ check("link check never opens non-http schemes",
 
 check("a Title-case label before a shape is not code",
       not ch.code_like("Format: { THEME_NAME: CSS_SELECTOR }"))
+
+class _Links(http.server.BaseHTTPRequestHandler):
+    """Loopback server: /moved redirects to /ok, /nohead refuses HEAD, /gone is 404."""
+
+    def _answer(self, head):
+        if self.path == "/moved":
+            self.send_response(301)
+            self.send_header("Location", "/ok")
+        elif self.path == "/nohead" and head:
+            self.send_response(405)
+        else:
+            self.send_response(200 if self.path in ("/ok", "/nohead") else 404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_HEAD(self):  # noqa: N802 - http.server's method name
+        self._answer(True)
+
+    def do_GET(self):  # noqa: N802 - http.server's method name
+        self._answer(False)
+
+    def log_message(self, *args):
+        pass
+
+
+_srv = http.server.HTTPServer(("127.0.0.1", 0), _Links)
+threading.Thread(target=_srv.serve_forever, daemon=True).start()
+_base = f"http://127.0.0.1:{_srv.server_port}"
+_saved = {k: os.environ.pop(k) for k in list(os.environ) if k.lower().endswith("_proxy")}
+try:
+    got = ch.check_links({f"{_base}/moved", f"{_base}/nohead", f"{_base}/gone"})
+finally:
+    os.environ.update(_saved)
+    _srv.shutdown()
+check("link check follows redirects, retries HEAD refusals with GET, reports 404",
+      got == {f"{_base}/moved": 200, f"{_base}/nohead": 200, f"{_base}/gone": 404}, got)
+
 
 if FAILURES:
     print(f"{len(FAILURES)} failure(s): {', '.join(FAILURES)}")

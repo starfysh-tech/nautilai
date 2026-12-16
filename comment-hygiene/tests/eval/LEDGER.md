@@ -14,6 +14,8 @@ fixtures; no network, no API, no secrets.
   that matches its function plus a why-comment, a generated Go file, comment
   markers inside string and template literals, and YAML with an apostrophe in a
   plain scalar. All content is synthetic (`example.net`, `localhost`).
+  Each fixture carries a `.fixture` suffix so repo linters skip the deliberately
+  bad code; `grade.sh` copies them under their real names before scanning.
 - Gold: `gold.tsv`, one row per expected candidate (`fixture rule kind line`),
   **derived by running the scanner** and then checked by hand against what each
   fixture plants.

@@ -27,14 +27,15 @@ import bisect
 import datetime
 import difflib
 import fnmatch
+import http.client
 import json
 import os
 import random
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -153,98 +154,124 @@ def lex(text, lang):
     Python docstrings come back with kind "docstring": they are string
     literals, never stripped from the code skeleton, and never edited.
     """
-    cfg = LANGS[lang]
-    line_m = sorted(cfg.get("line", []), key=len, reverse=True)
-    block_m = sorted(cfg.get("block", []), key=lambda p: len(p[0]), reverse=True)
-    strings = cfg.get("strings", [])
-    multi = sorted(cfg.get("multi", []), key=len, reverse=True)
-    ws = set(cfg.get("ws", []))
-    doc_line = cfg.get("doc_line", [])
-    doc_block = cfg.get("doc_block", [])
-    out = []
-    i, n = 0, len(text)
-    pending_heredoc = None
-    firsts = {"\n"} | {m[0] for m in line_m + multi + list(strings)} | {p[0][0] for p in block_m}
-    if cfg.get("chars"):
-        firsts.add("'")
-    if cfg.get("heredoc"):
-        firsts.add("<")
-    jump = re.compile("[" + "".join(re.escape(c) for c in sorted(firsts)) + "]")
-    while i < n:
-        ch = text[i]
-        if ch not in firsts:
-            m = jump.search(text, i)
-            if not m:
-                break
-            i = m.start()
-            ch = text[i]
-        if ch == "\n":
-            i += 1
-            if pending_heredoc:
-                # skip heredoc body up to its terminator line
-                term = pending_heredoc
-                pending_heredoc = None
-                while i < n:
-                    j = text.find("\n", i)
-                    j = n if j == -1 else j
-                    if text[i:j].strip() == term:
-                        i = j
-                        break
-                    i = j + 1
-            continue
-        # multi-line strings
-        hit = next((m for m in multi if text.startswith(m, i)), None)
-        if hit:
-            end = text.find(hit, i + len(hit))
-            j = n if end == -1 else end + len(hit)
-            if cfg.get("docstrings") and hit in ('"""', "'''") and _is_docstring(text, i):
-                out.append(dict(start=i, end=j, marker=hit, kind="docstring"))
-            i = j
-            continue
-        # block comments
-        hit = next((p for p in block_m if text.startswith(p[0], i)), None)
-        if hit and not (hit[0] in ws and not _at_boundary(text, i)):
-            end = text.find(hit[1], i + len(hit[0]))
-            j = n if end == -1 else end + len(hit[1])
-            kind = "doc" if any(text.startswith(d, i) for d in doc_block) and \
-                not text.startswith(hit[0] + hit[1], i) else "block"
-            out.append(dict(start=i, end=j, marker=hit[0], close=hit[1], kind=kind))
-            i = j
-            continue
-        # line comments
-        hit = next((m for m in line_m if text.startswith(m, i)), None)
-        if hit and not (hit in ws and not _at_boundary(text, i)):
-            j = text.find("\n", i)
-            j = n if j == -1 else j
-            kind = "doc" if any(text.startswith(d, i) and not text.startswith(d + d[-1], i)
-                                for d in doc_line) else "line"
-            out.append(dict(start=i, end=j, marker=hit, kind=kind))
-            i = j
-            continue
-        # heredoc start
-        if cfg.get("heredoc") and text.startswith("<<", i):
-            m = HEREDOC_RE.match(text, i)
-            if m:
-                pending_heredoc = m.group(2)
-                i = m.end()
-                continue
-        # strings
-        if ch == "'" and cfg.get("chars"):
-            m = CHAR_RE.match(text, i)
-            i = m.end() if m else i + 1
-            continue
-        if ch in strings:
-            if cfg.get("quote_ws") and i > 0 and text[i - 1] not in QUOTE_OPENERS \
-                    and text[i - 1] != "\n":
-                i += 1
-                continue
-            j = i + 1
-            while j < n and text[j] != ch and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            i = min(j + 1, n)
-            continue
+    return _Lexer(text, LANGS[lang]).run()
+
+
+class _Lexer:
+    """One pass over a file. Each _try_* step returns the next offset, or None."""
+
+    def __init__(self, text, cfg):
+        self.text, self.cfg, self.n = text, cfg, len(text)
+        self.line_m = sorted(cfg.get("line", []), key=len, reverse=True)
+        self.block_m = sorted(cfg.get("block", []), key=lambda p: len(p[0]), reverse=True)
+        self.strings = cfg.get("strings", [])
+        self.multi = sorted(cfg.get("multi", []), key=len, reverse=True)
+        self.ws = set(cfg.get("ws", []))
+        self.out = []
+        self.pending_heredoc = None
+        firsts = {"\n"} | {m[0] for m in self.line_m + self.multi + list(self.strings)}
+        firsts |= {p[0][0] for p in self.block_m}
+        if cfg.get("chars"):
+            firsts.add("'")
+        if cfg.get("heredoc"):
+            firsts.add("<")
+        self.firsts = firsts
+        self.jump = re.compile("[" + "".join(re.escape(c) for c in sorted(firsts)) + "]")
+
+    def run(self):
+        steps = (self._try_newline, self._try_multi, self._try_block, self._try_line,
+                 self._try_heredoc, self._try_char, self._try_string)
+        i = 0
+        while i < self.n:
+            if self.text[i] not in self.firsts:
+                m = self.jump.search(self.text, i)
+                if not m:
+                    break
+                i = m.start()
+            nxt = next((j for j in (step(i) for step in steps) if j is not None), None)
+            i = i + 1 if nxt is None else nxt
+        return self.out
+
+    def _eol(self, i):
+        j = self.text.find("\n", i)
+        return self.n if j == -1 else j
+
+    def _try_newline(self, i):
+        if self.text[i] != "\n":
+            return None
         i += 1
-    return out
+        term, self.pending_heredoc = self.pending_heredoc, None
+        while term and i < self.n:  # skip a heredoc body up to its terminator line
+            j = self._eol(i)
+            if self.text[i:j].strip() == term:
+                return j
+            i = j + 1
+        return i
+
+    def _try_multi(self, i):
+        text = self.text
+        hit = next((m for m in self.multi if text.startswith(m, i)), None)
+        if not hit:
+            return None
+        end = text.find(hit, i + len(hit))
+        j = self.n if end == -1 else end + len(hit)
+        if self.cfg.get("docstrings") and hit in ('"""', "'''") and _is_docstring(text, i):
+            self.out.append(dict(start=i, end=j, marker=hit, kind="docstring"))
+        return j
+
+    def _marker_ok(self, marker, i):
+        return not (marker in self.ws and not _at_boundary(self.text, i))
+
+    def _try_block(self, i):
+        text = self.text
+        hit = next((p for p in self.block_m if text.startswith(p[0], i)), None)
+        if not hit or not self._marker_ok(hit[0], i):
+            return None
+        end = text.find(hit[1], i + len(hit[0]))
+        j = self.n if end == -1 else end + len(hit[1])
+        is_doc = any(text.startswith(d, i) for d in self.cfg.get("doc_block", []))
+        empty = text.startswith(hit[0] + hit[1], i)
+        kind = "doc" if is_doc and not empty else "block"
+        self.out.append(dict(start=i, end=j, marker=hit[0], close=hit[1], kind=kind))
+        return j
+
+    def _try_line(self, i):
+        text = self.text
+        hit = next((m for m in self.line_m if text.startswith(m, i)), None)
+        if not hit or not self._marker_ok(hit, i):
+            return None
+        j = self._eol(i)
+        is_doc = any(text.startswith(d, i) and not text.startswith(d + d[-1], i)
+                     for d in self.cfg.get("doc_line", []))
+        self.out.append(dict(start=i, end=j, marker=hit, kind="doc" if is_doc else "line"))
+        return j
+
+    def _try_heredoc(self, i):
+        if not (self.cfg.get("heredoc") and self.text.startswith("<<", i)):
+            return None
+        m = HEREDOC_RE.match(self.text, i)
+        if not m:
+            return None
+        self.pending_heredoc = m.group(2)
+        return m.end()
+
+    def _try_char(self, i):
+        if self.text[i] != "'" or not self.cfg.get("chars"):
+            return None
+        m = CHAR_RE.match(self.text, i)
+        return m.end() if m else i + 1
+
+    def _try_string(self, i):
+        text, ch = self.text, self.text[i]
+        if ch not in self.strings:
+            return None
+        if self.cfg.get("quote_ws") and i > 0 and text[i - 1] not in QUOTE_OPENERS \
+                and text[i - 1] != "\n":
+            return i + 1
+        j = i + 1
+        while j < self.n and text[j] != ch and text[j] != "\n":
+            j += 2 if text[j] == "\\" else 1
+        return min(j + 1, self.n)
 
 
 def _at_boundary(text, i):
@@ -319,27 +346,39 @@ def strip_marker(raw, span):
     return [body.strip()]
 
 
+def _new_comment(ft, sp):
+    sl, el = ft.lineno(sp["start"]), ft.lineno(max(sp["end"] - 1, sp["start"]))
+    before = ft.text[ft.starts[sl - 1]:sp["start"]]
+    line_end = ft.starts[el] - 1 if el < len(ft.starts) else len(ft.text)
+    after = ft.text[sp["end"]:line_end]
+    body = strip_marker(ft.text[sp["start"]:sp["end"]], sp)
+    return dict(start_line=sl, end_line=el, kind=sp["kind"], marker=sp["marker"],
+                spans=[sp], whole_line=not before.strip() and not after.strip(),
+                trailing=bool(before.strip()), code_before=before.strip(),
+                lines=[(sl + k, t) for k, t in enumerate(body)], col=ft.col(sp["start"]))
+
+
+def _joins(prev, c, ft):
+    """True when whole-line comment c continues the line comment just above it."""
+    if not prev:
+        return False
+    header = prev["end_line"] <= 2 and (
+        ft.text.startswith("#!") or ENCODING_RE.search(prev["lines"][-1][1]))
+    if header:
+        return False
+    same_shape = all(prev[k] == c[k] for k in ("kind", "col", "marker", "whole_line"))
+    return (same_shape and c["kind"] == "line" and c["whole_line"]
+            and prev["end_line"] == c["start_line"] - 1)
+
+
 def build_comments(ft, spans):
     """Group spans into comments; consecutive whole-line line comments merge."""
     comments = []
     for sp in spans:
-        sl, el = ft.lineno(sp["start"]), ft.lineno(max(sp["end"] - 1, sp["start"]))
-        before = ft.text[ft.starts[sl - 1]:sp["start"]]
-        line_end = ft.starts[el] - 1 if el < len(ft.starts) else len(ft.text)
-        after = ft.text[sp["end"]:line_end]
-        c = dict(start_line=sl, end_line=el, kind=sp["kind"], marker=sp["marker"],
-                 spans=[sp], whole_line=not before.strip() and not after.strip(),
-                 trailing=bool(before.strip()), code_before=before.strip(),
-                 lines=[], col=ft.col(sp["start"]))
-        body = strip_marker(ft.text[sp["start"]:sp["end"]], sp)
-        c["lines"] = [(sl + k, t) for k, t in enumerate(body)]
+        c = _new_comment(ft, sp)
         prev = comments[-1] if comments else None
-        header = prev and prev["end_line"] <= 2 and (
-            ft.text.startswith("#!") or ENCODING_RE.search(prev["lines"][-1][1]))
-        if (prev and not header and sp["kind"] == "line" and prev["kind"] == "line" and c["whole_line"]
-                and prev["whole_line"] and prev["end_line"] == sl - 1
-                and prev["col"] == c["col"] and prev["marker"] == c["marker"]):
-            prev["end_line"] = el
+        if _joins(prev, c, ft):
+            prev["end_line"] = c["end_line"]
             prev["spans"].append(sp)
             prev["lines"].extend(c["lines"])
             continue
@@ -469,37 +508,44 @@ CODE_STRONG = re.compile(
 ASSIGN_RE = re.compile(r"^\s*[\w.\[\]'\"]+\s*(?:[+\-*/%|&]?=|:=)\s*\S")
 
 
+PROSE_LEAD_RE = re.compile(r"^(e\.g\.|i\.e\.|note|see|todo|fixme|example|usage)\b", re.I)
+PLAIN_WORDS_RE = re.compile(r"(?:\b[A-Za-z][a-z]*\b ){3}[A-Za-z][a-z]*\b")
+CODE_LEAD_RE = re.compile(r"^(?:import|from|export|package|using|select|insert|update|"
+                          r"delete|create|drop|alter|with|return|if|elif|else|for|while)\b",
+                          re.I)
+
+
+def _reads_as_prose(s, stop):
+    """True when a line reads as a sentence or a label, whatever its punctuation."""
+    if PROSE_LEAD_RE.match(s):
+        return True
+    if s.endswith((".", "?", "!")) and not s.endswith((")", "...")) and stop >= 2:
+        return True
+    if re.search(r"[a-z]{2}[.?!] +[A-Z][a-z]", s) and stop >= 2:
+        return True
+    # Four plain words in a row reads as a sentence, not code (imports aside).
+    if PLAIN_WORDS_RE.search(s) and not CODE_LEAD_RE.match(s):
+        return True
+    # "Risk = volume / 3000" documents a formula; code names rarely start Title-case.
+    if re.match(r"^[A-Z][a-z]+\s*=\s*[^=]", s):
+        return True
+    # "Format: { KEY: VALUE }" or "Example: foo()" labels a shape; it isn't code.
+    return bool(re.match(r"^[A-Z][a-z]+:\s+\S", s))
+
+
 def code_like(line):
     s = line.strip()
     if not s or len(s) > 200:
         return False
-    if re.match(r"^(e\.g\.|i\.e\.|note|see|todo|fixme|example|usage)\b", s, re.I):
-        return False
     words = re.findall(r"[A-Za-z]+", s)
     stop = sum(1 for w in words if w.lower() in STOP)
-    if s.endswith((".", "?", "!")) and not s.endswith((")", "...")) and stop >= 2:
-        return False
-    if re.search(r"[a-z]{2}[.?!] +[A-Z][a-z]", s) and stop >= 2:
-        return False
-    # Four plain words in a row reads as a sentence, not code (imports aside).
-    if (re.search(r"(?:\b[A-Za-z][a-z]*\b ){3}[A-Za-z][a-z]*\b", s)
-            and not re.match(r"^(?:import|from|export|package|using|select|insert|update|"
-                             r"delete|create|drop|alter|with|return|if|elif|else|for|while)\b",
-                             s, re.I)):
-        return False
-    # "Risk = volume / 3000" documents a formula; code names rarely start Title-case.
-    if re.match(r"^[A-Z][a-z]+\s*=\s*[^=]", s):
-        return False
-    # "Format: { KEY: VALUE }" or "Example: foo()" labels a shape; it isn't code.
-    if re.match(r"^[A-Z][a-z]+:\s+\S", s):
+    if _reads_as_prose(s, stop):
         return False
     if s.endswith((";", "{", "}", "};", "});", "),", "],")) or s in ("}", "]", ")", "end"):
         return True
     if CODE_STRONG.match(s):
         return stop <= 2 or s.endswith((":", ")", ";"))
-    if ASSIGN_RE.match(s) and stop <= 1 and len(words) <= 8:
-        return True
-    return False
+    return bool(ASSIGN_RE.match(s) and stop <= 1 and len(words) <= 8)
 
 
 def ident_tokens(code):
@@ -546,10 +592,8 @@ DOC_PARAM_RE = re.compile(r"^:param\s+(?:[\w\[\], .|]+\s+)?(\*{0,2}\w+)\s*:|^@pa
 GOOGLE_ARGS_RE = re.compile(r"^(?:Args|Arguments|Parameters|Params):\s*$")
 
 
-def stale_docstring(c, ft):
-    """Python docstring params that name no parameter of the def above."""
-    if c["kind"] != "docstring":
-        return None
+def _def_signature(c, ft):
+    """Source of the def line(s) directly above a docstring, or None."""
     sig_lines = []
     no = c["start_line"] - 1
     while no > 0 and len(sig_lines) < 15:
@@ -560,33 +604,47 @@ def stale_docstring(c, ft):
         if re.match(r"\s*class\s", s):
             return None
         no -= 1
-    sig = "\n".join(sig_lines)
+    return "\n".join(sig_lines)
+
+
+def _signature_params(sig):
     m = re.search(r"def\s+\w+\s*\((.*)\)", sig, re.S)
     if not m:
-        return None
+        return set()
     params = set()
     for p in re.split(r",(?![^\[\(]*[\]\)])", m.group(1)):
-        name = re.sub(r"[:=].*", "", p, flags=re.S).strip().lstrip("*")
-        if name:
-            params.add(name)
-    params -= {"self", "cls", "/", ""}
+        params.add(re.sub(r"[:=].*", "", p, flags=re.S).strip().lstrip("*"))
+    return params - {"self", "cls", "/", ""}
+
+
+def _doc_param_names(lines):
+    """Parameter names a docstring documents (:param, @param, Google Args:)."""
     named = []
     in_args = False
-    for _, t in c["lines"]:
+    for _, t in lines:
         mm = DOC_PARAM_RE.match(t)
         if mm:
             named.append((mm.group(1) or mm.group(2)).lstrip("*"))
-            continue
-        if GOOGLE_ARGS_RE.match(t):
+        elif GOOGLE_ARGS_RE.match(t):
             in_args = True
-            continue
-        if in_args:
-            if re.match(r"^[A-Z][A-Za-z ]+:\s*$", t):
-                in_args = False
-                continue
+        elif in_args and re.match(r"^[A-Z][A-Za-z ]+:\s*$", t):
+            in_args = False
+        elif in_args:
             g = re.match(r"^\*{0,2}(\w+)\s*(\([^)]*\))?\s*:(\s|$)", t)
             if g:
                 named.append(g.group(1))
+    return named
+
+
+def stale_docstring(c, ft):
+    """Python docstring params that name no parameter of the def above."""
+    if c["kind"] != "docstring":
+        return None
+    sig = _def_signature(c, ft)
+    if sig is None:
+        return None
+    params = _signature_params(sig)
+    named = _doc_param_names(c["lines"])
     if not named or not params:
         return None
     unknown = [p for p in named if p not in params]
@@ -599,89 +657,128 @@ def candidate(rule, kind, disp, c, line, why, end_line=None):
                 trailing=c["trailing"])
 
 
-def check_comment(c, ft, comment_lines):
+def _check_todo(c):
+    for no, t in c["lines"]:
+        m = TODO_RE.search(t)
+        if not m:
+            continue
+        owned = TODO_OWNER_RE.search(t[m.start():]) or ISSUE_RE.search(t) or URL_RE.search(t)
+        if owned:
+            return []
+        return [candidate("R9", "todo-no-owner", "ask-user", c, no,
+                          f"{m.group(1)} with no owner or issue reference")]
+    return []
+
+
+def _check_copied(c):
+    lines = c["lines"]
+    for k, (no, t) in enumerate(lines):
+        if not COPIED_RE.search(t):
+            continue
+        nxt = lines[k + 1][1] if k + 1 < len(lines) else ""
+        if URL_RE.search(t) or URL_RE.match(nxt.lstrip("<(")):
+            return []
+        return [candidate("R6", "copied-no-source", "ask-user", c, no,
+                          "says code was copied but links no source")]
+    return []
+
+
+def _check_http(c):
+    return [candidate("R7", "insecure-url", "ask-user", c, no, f"http:// link: {u}")
+            for no, t in c["lines"] for u in URL_RE.findall(t)
+            if u.startswith("http://") and not SAFE_HTTP.match(u)]
+
+
+def _check_stale(c, ft):
+    unknown = stale_docstring(c, ft)
+    if not unknown:
+        return []
+    return [candidate("STALE", "docstring-params", "ask-user", c, c["start_line"],
+                      "docstring names parameters the function doesn't have: "
+                      + ", ".join(unknown))]
+
+
+def _check_restates(c, ft, comment_lines):
+    if len(c["lines"]) != 1 or TODO_RE.search(c["text"]):
+        return []
+    if c["trailing"] and CLOSING_RE.match(c["code_before"]) and 0 < len(c["text"].split()) <= 6:
+        return [candidate("R1", "closing-label", "auto-fix", c, c["start_line"],
+                          "end-of-block label repeats what the brace closes")]
+    if c["trailing"]:
+        code = c["code_before"]
+    elif c["whole_line"]:
+        code = next_code_line(ft, c["end_line"], comment_lines)
+    else:
+        code = ""
+    if code and restates(c["text"], code):
+        return [candidate("R1", "restates-code", "ask-user", c, c["start_line"],
+                          "comment repeats the code it describes")]
+    return []
+
+
+def _strong_code_run(run, body):
+    """A run of code-like lines that is commented-out code, not prose that looks like it."""
+    prev = body.get(run[0] - 1, "").strip()
+    in_prose = len(run) == 1 and (
+        body[run[0]].rstrip().endswith(",") or
+        (prev and not code_like(prev) and not prev.endswith((".", "!", "?", ":"))))
+    if in_prose:
+        return False
+    return len(run) >= 2 or any(body[r].rstrip().endswith((";", "{", "}")) or
+                                CODE_STRONG.match(body[r]) for r in run)
+
+
+def _code_runs(lines):
+    """Runs of code-like line numbers; blank lines inside a run don't break it."""
+    run = []
+    for no, t in lines:
+        if code_like(t):
+            run.append(no)
+        elif run and t.strip():
+            yield run
+            run = []
+    if run:
+        yield run
+
+
+def _check_dead_code(c):
+    if c["kind"] not in ("line", "block") or c["trailing"]:
+        return []
+    body = dict(c["lines"])
     out = []
-    is_doc = c["kind"] in ("doc", "docstring")
-    # R9: TODO markers without owner or issue
-    for no, t in c["lines"]:
-        for m in TODO_RE.finditer(t):
-            owned = TODO_OWNER_RE.search(t[m.start():]) or ISSUE_RE.search(t) or URL_RE.search(t)
-            if not owned:
-                out.append(candidate("R9", "todo-no-owner", "ask-user", c, no,
-                                     f"{m.group(1)} with no owner or issue reference"))
+    for run in _code_runs(c["lines"]):
+        if not _strong_code_run(run, body):
+            continue
+        first, last = run[0], run[-1]
+        if c["kind"] == "block":
+            first, last = c["start_line"], c["end_line"]
+        out.append(candidate("CODE", "commented-out-code", "auto-fix", c, first,
+                             f"{len(run)} line(s) of commented-out code", last))
+        if c["kind"] == "block":
             break
-    # R6: copied code with no source link
-    for k, (no, t) in enumerate(c["lines"]):
-        if COPIED_RE.search(t):
-            nxt = c["lines"][k + 1][1] if k + 1 < len(c["lines"]) else ""
-            if not URL_RE.search(t) and not URL_RE.match(nxt.lstrip("<(")):
-                out.append(candidate("R6", "copied-no-source", "ask-user", c, no,
-                                     "says code was copied but links no source"))
-            break
-    # R7: insecure http links
-    for no, t in c["lines"]:
-        for u in URL_RE.findall(t):
-            if u.startswith("http://") and not SAFE_HTTP.match(u):
-                out.append(candidate("R7", "insecure-url", "ask-user", c, no,
-                                     f"http:// link: {u}"))
-    if is_doc:
-        unknown = stale_docstring(c, ft)
-        if unknown:
-            out.append(candidate("STALE", "docstring-params", "ask-user", c, c["start_line"],
-                                 "docstring names parameters the function doesn't have: "
-                                 + ", ".join(unknown)))
-        return out
-    # R1: closing-brace labels
-    if c["trailing"] and len(c["lines"]) == 1 and CLOSING_RE.match(c["code_before"]) and \
-            0 < len(c["text"].split()) <= 6 and not TODO_RE.search(c["text"]):
-        out.append(candidate("R1", "closing-label", "auto-fix", c, c["start_line"],
-                             "end-of-block label repeats what the brace closes"))
-    # R1: comment restates the line it sits on or above
-    elif len(c["lines"]) == 1 and not TODO_RE.search(c["text"]):
-        code = c["code_before"] if c["trailing"] else (
-            next_code_line(ft, c["end_line"], comment_lines) if c["whole_line"] else "")
-        if code and restates(c["text"], code):
-            out.append(candidate("R1", "restates-code", "ask-user", c, c["start_line"],
-                                 "comment repeats the code it describes"))
-    # commented-out code: runs of code-like lines
-    if c["kind"] in ("line", "block") and not c["trailing"]:
-        run = []
-        lines = c["lines"]
-        for k, (no, t) in enumerate(lines + [(None, "")]):
-            if no is not None and code_like(t):
-                run.append(no)
-                continue
-            if no is not None and not t.strip() and run:
-                continue
-            if run:
-                body = dict(lines)
-                prev = body.get(run[0] - 1, "").strip()
-                in_prose = len(run) == 1 and (
-                    body[run[0]].rstrip().endswith(",") or
-                    (prev and not code_like(prev) and not prev.endswith((".", "!", "?", ":"))))
-                strong = not in_prose and (len(run) >= 2 or any(
-                    body[r].rstrip().endswith((";", "{", "}")) or
-                    CODE_STRONG.match(body[r]) for r in run))
-                if strong:
-                    first, last = run[0], run[-1]
-                    if c["kind"] == "block":
-                        first, last = c["start_line"], c["end_line"]
-                    out.append(candidate("CODE", "commented-out-code", "auto-fix", c, first,
-                                         f"{len(run)} line(s) of commented-out code", last))
-                    if c["kind"] == "block":
-                        break
-                run = []
-    # R2 / R3 hints for the model
-    for no, t in c["lines"]:
-        if WARNING_RE.search(t):
-            out.append(candidate("R3", "warning-comment", "ask-user", c, no,
-                                 "warning comment; the code may need fixing instead"))
-            break
+    return out
+
+
+def _check_hints(c, found):
+    """R2 / R3 hints for the model."""
+    out = []
+    warn = next((no for no, t in c["lines"] if WARNING_RE.search(t)), None)
+    if warn is not None:
+        out.append(candidate("R3", "warning-comment", "ask-user", c, warn,
+                             "warning comment; the code may need fixing instead"))
     if c["trailing"] and SHORT_DECL_RE.search(c["code_before"]) and \
-            len(c["text"].split()) >= 2 and not out:
+            len(c["text"].split()) >= 2 and not (found or out):
         out.append(candidate("R2", "explains-short-name", "ask-user", c, c["start_line"],
                              "comment explains a short name; a clearer name may replace it"))
     return out
+
+
+def check_comment(c, ft, comment_lines):
+    out = _check_todo(c) + _check_copied(c) + _check_http(c)
+    if c["kind"] in ("doc", "docstring"):
+        return out + _check_stale(c, ft)
+    out += _check_restates(c, ft, comment_lines) + _check_dead_code(c)
+    return out + _check_hints(c, out)
 
 
 # --------------------------------------------------------------------------
@@ -760,139 +857,186 @@ def analyze_text(text, lang):
     return comments, cands, exempt, None
 
 
+REDIRECTS = (301, 302, 303, 307, 308)
+
+
+def _connection(parts):
+    """An http.client connection for an http(s) URL, through the environment's proxy if set."""
+    host, port = parts.hostname, parts.port
+    proxy = urllib.request.getproxies().get(parts.scheme)
+    if proxy and not urllib.request.proxy_bypass(host):
+        pp = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
+        if parts.scheme == "https":
+            conn = http.client.HTTPSConnection(pp.hostname, pp.port or 80, timeout=6,
+                                               context=ssl.create_default_context())
+            conn.set_tunnel(host, port or 443)
+            return conn, False
+        return http.client.HTTPConnection(pp.hostname, pp.port or 80, timeout=6), True
+    if parts.scheme == "https":
+        return http.client.HTTPSConnection(host, port, timeout=6,
+                                           context=ssl.create_default_context()), False
+    return http.client.HTTPConnection(host, port, timeout=6), False
+
+
+def _status(url, method, hops=5):
+    """HTTP status for url after following up to hops redirects; http and https only."""
+    status = None
+    for _ in range(hops + 1):
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError(f"not an http(s) URL: {url}")
+        conn, absolute = _connection(parts)
+        target = url if absolute else (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        try:
+            conn.request(method, target, headers={"User-Agent": "comment-hygiene"})
+            resp = conn.getresponse()
+            status, loc = resp.status, resp.getheader("Location")
+        finally:
+            conn.close()
+        if status not in REDIRECTS or not loc:
+            return status
+        url = urllib.parse.urljoin(url, loc)
+    return status
+
+
 def check_links(urls, limit=200):
     status = {}
     for u in sorted(urls)[:limit]:
         if urllib.parse.urlsplit(u).scheme not in ("http", "https"):
-            continue  # never let urlopen reach file:// or custom schemes
-        req = urllib.request.Request(u, method="HEAD", headers={"User-Agent": "comment-hygiene"})
+            continue  # file:// and custom schemes are never fetched
         try:
-            with urllib.request.urlopen(req, timeout=6) as r:
-                status[u] = r.status
-        except urllib.error.HTTPError as e:
-            if e.code in (403, 405, 429):
-                try:
-                    g = urllib.request.Request(u, headers={"User-Agent": "comment-hygiene"})
-                    with urllib.request.urlopen(g, timeout=6) as r:
-                        status[u] = r.status
-                        continue
-                except urllib.error.HTTPError as e2:
-                    status[u] = e2.code
-                    continue
-                except Exception as e2:  # noqa: BLE001 - any network failure is "unreachable"
-                    status[u] = f"error: {e2.__class__.__name__}"
-                    continue
-            status[u] = e.code
+            st = _status(u, "HEAD")
+            if st in (403, 405, 429):
+                st = _status(u, "GET")  # some servers refuse HEAD but serve the page
+            status[u] = st
         except Exception as e:  # noqa: BLE001 - any network failure is "unreachable"
             status[u] = f"error: {e.__class__.__name__}"
     return status
 
 
-def cmd_scan(a):
-    root, files, is_git = repo_files(a.path)
-    gattr = load_gitattributes(root)
-    not_scanned = {}
-    not_code = {}
-    exempt_total = {}
-    candidates, sample_pool = [], []
-    urls, issues = {}, {}
-    todo_total = 0
-    scanned = 0
-    comment_total = 0
+class _Scan:
+    """Running totals for one scan over a repo's files."""
 
-    def skip(reason, rel):
-        not_scanned.setdefault(reason, []).append(rel)
+    def __init__(self, root, gattr):
+        self.root, self.gattr = root, gattr
+        self.not_scanned, self.not_code, self.exempt = {}, {}, {}
+        self.candidates, self.sample_pool = [], []
+        self.urls, self.issues = {}, {}
+        self.todo_total = self.scanned = self.comment_total = 0
 
-    for rel in files:
-        reason = file_skip_reason(rel, gattr)
+    def skip(self, reason, rel):
+        self.not_scanned.setdefault(reason, []).append(rel)
+
+    def add_file(self, rel):
+        reason = file_skip_reason(rel, self.gattr)
         if reason:
-            skip(reason, rel)
-            continue
+            self.skip(reason, rel)
+            return
         lang = lang_of(rel)
         if not lang:
             ext = os.path.splitext(rel)[1].lower() or os.path.basename(rel)
             if ext in NOT_CODE_EXT or os.path.basename(rel).startswith("."):
-                not_code[ext] = not_code.get(ext, 0) + 1
+                self.not_code[ext] = self.not_code.get(ext, 0) + 1
             else:
-                skip(f"unknown type ({ext})", rel)
-            continue
-        text, err = read_text(os.path.join(root, rel))
+                self.skip(f"unknown type ({ext})", rel)
+            return
+        text, err = read_text(os.path.join(self.root, rel))
         if text is None:
-            skip(err, rel)
-            continue
+            self.skip(err, rel)
+            return
         comments, cands, exempt, note = analyze_text(text, lang)
         if note:
-            skip(note, rel)
-            continue
-        scanned += 1
+            self.skip(note, rel)
+            return
+        self.scanned += 1
         for k, v in exempt.items():
-            exempt_total[k] = exempt_total.get(k, 0) + v
+            self.exempt[k] = self.exempt.get(k, 0) + v
         for c in comments:
-            if c.get("exempt"):
-                continue
-            comment_total += 1
-            for no, t in c["lines"]:
-                todo_total += len(TODO_RE.findall(t))
-                for u in URL_RE.findall(t):
-                    urls.setdefault(u, []).append(f"{rel}:{no}")
-                for m in ISSUE_RE.findall(t):
-                    issues.setdefault(m, []).append(f"{rel}:{no}")
-            if c["kind"] in ("line", "block") and len(c["text"].split()) >= 4:
-                sample_pool.append((rel, c, lang))
+            if not c.get("exempt"):
+                self._tally(rel, c, lang)
         for cd in cands:
             cd["file"] = rel
             cd["lang"] = lang
-            candidates.append(cd)
+            self.candidates.append(cd)
 
-    candidates.sort(key=lambda d: (d["file"], d["line"], d["rule"]))
-    flagged = {(d["file"], d["comment_start"]) for d in candidates}
-    for i, d in enumerate(candidates, 1):
-        d["id"] = f"C{i:04d}"
-    rng = random.Random(0)
-    pool = [p for p in sample_pool if (p[0], p[1]["start_line"]) not in flagged]
-    rng.shuffle(pool)
-    sample = []
-    for i, (rel, c, lang) in enumerate(sorted(pool[: a.sample], key=lambda p: (p[0], p[1]["start_line"])), 1):
-        sample.append(dict(id=f"S{i:04d}", file=rel, line=c["start_line"], end_line=c["end_line"],
-                           lang=lang, comment_kind=c["kind"], trailing=c["trailing"],
-                           text=c["text"][:400], comment_start=c["start_line"],
-                           comment_end=c["end_line"]))
+    def _tally(self, rel, c, lang):
+        self.comment_total += 1
+        for no, t in c["lines"]:
+            self.todo_total += len(TODO_RE.findall(t))
+            for u in URL_RE.findall(t):
+                self.urls.setdefault(u, []).append(f"{rel}:{no}")
+            for m in ISSUE_RE.findall(t):
+                self.issues.setdefault(m, []).append(f"{rel}:{no}")
+        if c["kind"] in ("line", "block") and len(c["text"].split()) >= 4:
+            self.sample_pool.append((rel, c, lang))
 
-    link_status = check_links(urls) if a.check_links else None
-    if link_status:
+    def sample(self, n):
+        """A seeded random sample of unflagged prose comments, for the model to read."""
+        flagged = {(d["file"], d["comment_start"]) for d in self.candidates}
+        rng = random.Random(0)
+        pool = [p for p in self.sample_pool if (p[0], p[1]["start_line"]) not in flagged]
+        rng.shuffle(pool)
+        picked = sorted(pool[:n], key=lambda p: (p[0], p[1]["start_line"]))
+        return [dict(id=f"S{i:04d}", file=rel, line=c["start_line"], end_line=c["end_line"],
+                     lang=lang, comment_kind=c["kind"], trailing=c["trailing"],
+                     text=c["text"][:400], comment_start=c["start_line"],
+                     comment_end=c["end_line"])
+                for i, (rel, c, lang) in enumerate(picked, 1)]
+
+    def add_dead_links(self, link_status):
         for u, st in link_status.items():
-            if not (isinstance(st, int) and st < 400):
-                for loc in urls[u][:5]:
-                    rel, no = loc.rsplit(":", 1)
-                    candidates.append(dict(id=f"L{len(candidates) + 1:04d}", rule="R7",
-                                           kind="dead-link", disposition="ask-user", file=rel,
-                                           line=int(no), end_line=int(no), why=f"link returned {st}: {u}",
-                                           text=u, comment_kind="line", trailing=False))
+            if isinstance(st, int) and st < 400:
+                continue
+            for loc in self.urls[u][:5]:
+                rel, no = loc.rsplit(":", 1)
+                self.candidates.append(dict(
+                    id=f"L{len(self.candidates) + 1:04d}", rule="R7", kind="dead-link",
+                    disposition="ask-user", file=rel, line=int(no), end_line=int(no),
+                    why=f"link returned {st}: {u}", text=u, comment_kind="line", trailing=False))
+
+    def inventory(self, link_status, checked):
+        return dict(todo_total=self.todo_total,
+                    urls=[dict(url=u, where=w[:5], count=len(w),
+                               status=(link_status or {}).get(u))
+                          for u, w in sorted(self.urls.items())],
+                    issue_refs=[dict(ref=k, where=w[:5], count=len(w))
+                                for k, w in sorted(self.issues.items())],
+                    links_checked=checked)
+
+
+def cmd_scan(a):
+    root, files, is_git = repo_files(a.path)
+    sc = _Scan(root, load_gitattributes(root))
+    for rel in files:
+        sc.add_file(rel)
+    sc.candidates.sort(key=lambda d: (d["file"], d["line"], d["rule"]))
+    for i, d in enumerate(sc.candidates, 1):
+        d["id"] = f"C{i:04d}"
+    sample = sc.sample(a.sample)
+    link_status = check_links(sc.urls) if a.check_links else None
+    if link_status:
+        sc.add_dead_links(link_status)
 
     out_dir = a.out or tempfile.mkdtemp(prefix="comment-hygiene-")
     os.makedirs(out_dir, exist_ok=True)
     result = dict(
         tool="comment-hygiene", version=1, root=root, git=is_git,
         scanned_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        files_scanned=scanned, comments_seen=comment_total,
-        files_not_scanned={k: sorted(v) for k, v in sorted(not_scanned.items())},
-        not_code=dict(sorted(not_code.items())),
-        exempt=dict(sorted(exempt_total.items())),
-        inventory=dict(todo_total=todo_total,
-                       urls=[dict(url=u, where=w[:5], count=len(w),
-                                  status=(link_status or {}).get(u)) for u, w in sorted(urls.items())],
-                       issue_refs=[dict(ref=k, where=w[:5], count=len(w)) for k, w in sorted(issues.items())],
-                       links_checked=bool(a.check_links)),
-        candidates=candidates, sample=sample)
+        files_scanned=sc.scanned, comments_seen=sc.comment_total,
+        files_not_scanned={k: sorted(v) for k, v in sorted(sc.not_scanned.items())},
+        not_code=dict(sorted(sc.not_code.items())),
+        exempt=dict(sorted(sc.exempt.items())),
+        inventory=sc.inventory(link_status, bool(a.check_links)),
+        candidates=sc.candidates, sample=sample)
     with open(os.path.join(out_dir, "scan.json"), "w") as fh:
         json.dump(result, fh, indent=1)
     by_rule = {}
-    for d in candidates:
+    for d in sc.candidates:
         by_rule[d["rule"]] = by_rule.get(d["rule"], 0) + 1
     print(json.dumps(dict(out=out_dir, scan=os.path.join(out_dir, "scan.json"),
-                          files_scanned=scanned, comments=comment_total,
-                          candidates=len(candidates), by_rule=dict(sorted(by_rule.items())),
-                          sample=len(sample), todo_total=todo_total), indent=1))
+                          files_scanned=sc.scanned, comments=sc.comment_total,
+                          candidates=len(sc.candidates), by_rule=dict(sorted(by_rule.items())),
+                          sample=len(sample), todo_total=sc.todo_total), indent=1))
     return 0
 
 
@@ -914,70 +1058,96 @@ RULE_NAMES = {
 }
 
 
-def cmd_report(a):
-    scan = read_json(os.path.join(a.dir, "scan.json"))
-    tpath = os.path.join(a.dir, "triage.json")
-    triage = read_json(tpath) if os.path.isfile(tpath) else None
-    items = {d["id"]: d for d in scan["candidates"] + scan["sample"]}
-    findings, kept = [], {}
-    if triage is None:
-        for d in scan["candidates"]:
-            findings.append(dict(d, reviewed=False, edit=None, note=""))
-    else:
-        verdicts = triage.get("verdicts", triage if isinstance(triage, list) else [])
-        seen = set()
-        for v in verdicts:
-            base = items.get(v.get("id"), {})
-            seen.add(v.get("id"))
-            if v.get("verdict") == "keep":
-                r = base.get("rule", v.get("rule", "?"))
-                kept[r] = kept.get(r, 0) + 1
-                continue
-            f = dict(base)
-            for k in ("rule", "kind", "file", "line", "end_line", "disposition", "why"):
-                if v.get(k) is not None:
-                    f[k] = v[k]
-            f.update(reviewed=True, note=v.get("note", ""), edit=v.get("edit"),
-                     suggestion=v.get("suggestion"))
-            f.setdefault("id", v.get("id"))
-            findings.append(f)
-        for d in scan["candidates"]:
-            if d["id"] not in seen:
-                findings.append(dict(d, reviewed=False, edit=None, note=""))
-    findings.sort(key=lambda f: (f.get("file", ""), f.get("line", 0)))
-    with open(os.path.join(a.dir, "findings.json"), "w") as fh:
-        json.dump(dict(root=scan["root"], findings=findings, kept=kept), fh, indent=1)
+def _untriaged(d):
+    return dict(d, reviewed=False, edit=None, note="")
 
-    inv = scan["inventory"]
-    by_rule, by_disp = {}, {}
+
+def _triaged(v, base):
+    f = dict(base)
+    for k in ("rule", "kind", "file", "line", "end_line", "disposition", "why"):
+        if v.get(k) is not None:
+            f[k] = v[k]
+    f.update(reviewed=True, note=v.get("note", ""), edit=v.get("edit"),
+             suggestion=v.get("suggestion"))
+    f.setdefault("id", v.get("id"))
+    return f
+
+
+def merge_triage(scan, triage):
+    """Findings and per-rule keep counts from scanner candidates plus the model's verdicts."""
+    if triage is None:
+        return [_untriaged(d) for d in scan["candidates"]], {}
+    items = {d["id"]: d for d in scan["candidates"] + scan["sample"]}
+    verdicts = triage.get("verdicts", triage if isinstance(triage, list) else [])
+    findings, kept, seen = [], {}, set()
+    for v in verdicts:
+        base = items.get(v.get("id"), {})
+        seen.add(v.get("id"))
+        if v.get("verdict") == "keep":
+            r = base.get("rule", v.get("rule", "?"))
+            kept[r] = kept.get(r, 0) + 1
+        else:
+            findings.append(_triaged(v, base))
+    findings += [_untriaged(d) for d in scan["candidates"] if d["id"] not in seen]
+    return findings, kept
+
+
+def _count(findings, key):
+    out = {}
     for f in findings:
-        by_rule[f["rule"]] = by_rule.get(f["rule"], 0) + 1
-        by_disp[f["disposition"]] = by_disp.get(f["disposition"], 0) + 1
-    http = sum(1 for u in inv["urls"] if u["url"].startswith("http://"))
-    dead = sum(1 for u in inv["urls"] if u.get("status") is not None and
-               not (isinstance(u["status"], int) and u["status"] < 400))
-    unowned = sum(1 for f in findings if f["rule"] == "R9")
+        out[f[key]] = out.get(f[key], 0) + 1
+    return out
+
+
+def _summary_lines(scan, triage, by_rule, by_disp, kept):
     L = [f"# Comment hygiene report: {os.path.basename(scan['root'])}", "",
          f"Scanned {scan['files_scanned']} files and {scan['comments_seen']} comments at "
          f"{scan['scanned_at']}." + ("" if triage else " Not yet triaged: every scanner "
                                      "candidate is listed as found."), "",
          "## Summary", "", "| Rule | Findings | Kept after review |", "|---|---:|---:|"]
-    for r in RULE_NAMES:
-        if by_rule.get(r) or kept.get(r):
-            L.append(f"| {r} {RULE_NAMES[r]} | {by_rule.get(r, 0)} | {kept.get(r, 0)} |")
+    L += [f"| {r} {name} | {by_rule.get(r, 0)} | {kept.get(r, 0)} |"
+          for r, name in RULE_NAMES.items() if by_rule.get(r) or kept.get(r)]
     L += ["", "| Disposition | Count |", "|---|---:|"]
     L += [f"| {k} | {v} |" for k, v in sorted(by_disp.items())]
-    L += ["", "## Inventory", "",
-          f"- TODO, FIXME, HACK and XXX markers: {inv['todo_total']} ({unowned} with no owner or issue)",
-          f"- Links in comments: {len(inv['urls'])} unique ({http} use http://"
-          + (f", {dead} failed the link check)" if inv["links_checked"] else
-             "; not checked, run with --check-links)"),
-          f"- Issue references in comments: {len(inv['issue_refs'])} unique",
-          "- Skipped as exempt: " + (", ".join(f"{k} {v}" for k, v in scan["exempt"].items()) or "none")]
+    return L
+
+
+def _inventory_lines(scan, findings):
+    inv = scan["inventory"]
+    http = sum(1 for u in inv["urls"] if u["url"].startswith("http://"))
+    dead = sum(1 for u in inv["urls"] if u.get("status") is not None and
+               not (isinstance(u["status"], int) and u["status"] < 400))
+    unowned = sum(1 for f in findings if f["rule"] == "R9")
+    checked = (f", {dead} failed the link check)" if inv["links_checked"] else
+               "; not checked, run with --check-links)")
+    exempt = ", ".join(f"{k} {v}" for k, v in scan["exempt"].items()) or "none"
+    L = ["", "## Inventory", "",
+         f"- TODO, FIXME, HACK and XXX markers: {inv['todo_total']} ({unowned} with no owner or issue)",
+         f"- Links in comments: {len(inv['urls'])} unique ({http} use http://" + checked,
+         f"- Issue references in comments: {len(inv['issue_refs'])} unique",
+         "- Skipped as exempt: " + exempt]
     ns = scan["files_not_scanned"]
     if ns:
         L.append("- Files not scanned: " + "; ".join(f"{k} {len(v)}" for k, v in ns.items()))
-    L += ["", "## Findings", ""]
+    return L
+
+
+def _finding_line(f):
+    end = f.get("end_line", f["line"])
+    loc = f"{f['file']}:{f['line']}" + (f"-{f['end_line']}" if end != f["line"] else "")
+    note = (f.get("note") or f.get("why", "")).strip()
+    if note and not note.endswith((".", "!", "?")):
+        note += "."
+    line = f"- `{loc}` {f['rule']} {f.get('kind', '')} ({f['disposition']}): {note}"
+    e = f.get("edit")
+    if e:
+        line += " Proposed: " + ("delete the comment" if e.get("action") == "delete"
+                                 else f"reword to \"{e.get('text', '')}\"")
+    return line
+
+
+def _findings_lines(findings):
+    L = ["", "## Findings", ""]
     if not findings:
         L.append("None.")
     cur = None
@@ -985,20 +1155,25 @@ def cmd_report(a):
         if f["file"] != cur:
             cur = f["file"]
             L += ["", f"### {cur}", ""]
-        loc = f"{f['file']}:{f['line']}" + (f"-{f['end_line']}" if f.get("end_line", f["line"]) != f["line"] else "")
-        note = (f.get("note") or f.get("why", "")).strip()
-        if note and not note.endswith((".", "!", "?")):
-            note += "."
-        line = f"- `{loc}` {f['rule']} {f.get('kind', '')} ({f['disposition']}): {note}"
-        if f.get("edit"):
-            e = f["edit"]
-            line += " Proposed: " + ("delete the comment" if e.get("action") == "delete"
-                                     else f"reword to \"{e.get('text', '')}\"")
-        L.append(line)
+        L.append(_finding_line(f))
     sugg = [f for f in findings if f.get("suggestion")]
     if sugg:
         L += ["", "## Code changes suggested (not made)", ""]
         L += [f"- `{f['file']}:{f['line']}` {f['suggestion']}" for f in sugg]
+    return L
+
+
+def cmd_report(a):
+    scan = read_json(os.path.join(a.dir, "scan.json"))
+    tpath = os.path.join(a.dir, "triage.json")
+    triage = read_json(tpath) if os.path.isfile(tpath) else None
+    findings, kept = merge_triage(scan, triage)
+    findings.sort(key=lambda f: (f.get("file", ""), f.get("line", 0)))
+    with open(os.path.join(a.dir, "findings.json"), "w") as fh:
+        json.dump(dict(root=scan["root"], findings=findings, kept=kept), fh, indent=1)
+    by_rule, by_disp = _count(findings, "rule"), _count(findings, "disposition")
+    L = (_summary_lines(scan, triage, by_rule, by_disp, kept)
+         + _inventory_lines(scan, findings) + _findings_lines(findings))
     with open(os.path.join(a.dir, "report.md"), "w") as fh:
         fh.write("\n".join(L) + "\n")
     print(json.dumps(dict(report=os.path.join(a.dir, "report.md"),
@@ -1021,75 +1196,83 @@ def skeleton(text, lang):
     return [ln.rstrip() for ln in "".join(parts).split("\n") if ln.strip()]
 
 
+def _span_col(ft, c, no):
+    sp = c["spans"][0]
+    return sp, sp["start"] - ft.starts[no - 1]
+
+
+def _edit_error(e, c):
+    """Why edit e can't apply to comment c, or None."""
+    no = e["line"]
+    if not c or c["kind"] == "docstring":
+        return f"line {no}: no editable comment there"
+    if c["kind"] == "doc":
+        return f"line {no}: doc comments are report-only"
+    expect = (e.get("expect") or "")[:40].strip()
+    if e.get("expect") and not c["text"].startswith(expect) and expect not in c["text"]:
+        return f"line {no}: comment changed since the scan"
+    return None
+
+
+def _delete(ft, lines, c, e, drop, repl):
+    no, end = e["line"], e.get("end_line") or e["line"]
+    if c["trailing"]:
+        sp, col = _span_col(ft, c, no)
+        tail = ft.text[sp["end"]:ft.starts[no] - 1 if no < len(ft.starts) else len(ft.text)]
+        repl[no] = (lines[no - 1][:col].rstrip() + tail).rstrip()
+    elif c["kind"] == "line":
+        if not c["start_line"] <= no <= end <= c["end_line"]:
+            return f"line {no}: range runs past the comment"
+        drop.update(range(no, end + 1))
+    elif c["whole_line"]:
+        drop.update(range(c["start_line"], c["end_line"] + 1))
+    elif c["start_line"] == c["end_line"]:
+        sp, col = _span_col(ft, c, no)
+        ln = lines[no - 1]
+        repl[no] = (ln[:col] + ln[col + (sp["end"] - sp["start"]):]).rstrip()
+    else:
+        return f"line {no}: multi-line block comment shares lines with code"
+    return None
+
+
+def _replace(ft, lines, c, e, repl):
+    no = e["line"]
+    new = (e.get("text") or "").strip()
+    if not new or "\n" in new or c["start_line"] != c["end_line"] or len(c["spans"]) != 1:
+        return f"line {no}: replace needs a one-line comment and one-line text"
+    sp, col = _span_col(ft, c, no)
+    if sp.get("close") and sp["close"] in new:
+        return f"line {no}: new text contains the comment's closing marker"
+    ln = lines[no - 1]
+    close = f" {sp['close']}" if sp.get("close") else ""
+    rest = ln[col + (sp["end"] - sp["start"]):]
+    repl[no] = ln[:col] + f"{sp['marker']} {new}{close}" + rest
+    return None
+
+
 def apply_edits(text, lang, edits):
     """Apply comment-only edits to text. Returns (new_text, errors)."""
     ft = FileText(text)
-    comments = build_comments(ft, lex(text, lang))
     by_line = {}
-    for c in comments:
+    for c in build_comments(ft, lex(text, lang)):
         for no in range(c["start_line"], c["end_line"] + 1):
             by_line.setdefault(no, c)
     lines = text.split("\n")
-    drop, errors = set(), []
-    repl = {}
+    drop, repl, errors = set(), {}, []
     for e in sorted(edits, key=lambda e: e["line"]):
-        no, end = e["line"], e.get("end_line") or e["line"]
-        c = by_line.get(no)
-        if not c or c["kind"] == "docstring":
-            errors.append(f"line {no}: no editable comment there")
-            continue
-        if c["kind"] == "doc":
-            errors.append(f"line {no}: doc comments are report-only")
-            continue
-        if e.get("expect") and not c["text"].startswith(e["expect"][:40].strip()) and \
-                e["expect"][:40].strip() not in c["text"]:
-            errors.append(f"line {no}: comment changed since the scan")
-            continue
-        if e["action"] == "delete":
-            if c["trailing"]:
-                sp = c["spans"][0]
-                ln = lines[no - 1]
-                col = sp["start"] - ft.starts[no - 1]
-                tail = ft.text[sp["end"]:ft.starts[no] - 1 if no < len(ft.starts) else len(ft.text)]
-                repl[no] = (ln[:col].rstrip() + tail).rstrip()
-            elif c["kind"] == "line":
-                if not (c["start_line"] <= no <= end <= c["end_line"]):
-                    errors.append(f"line {no}: range runs past the comment")
-                    continue
-                drop.update(range(no, end + 1))
-            elif c["whole_line"]:
-                drop.update(range(c["start_line"], c["end_line"] + 1))
-            elif c["start_line"] == c["end_line"]:
-                sp = c["spans"][0]
-                col = sp["start"] - ft.starts[no - 1]
-                ln = lines[no - 1]
-                repl[no] = (ln[:col] + ln[col + (sp["end"] - sp["start"]):]).rstrip()
-            else:
-                errors.append(f"line {no}: multi-line block comment shares lines with code")
-                continue
-        elif e["action"] == "replace":
-            new = (e.get("text") or "").strip()
-            if not new or "\n" in new or c["start_line"] != c["end_line"] or len(c["spans"]) != 1:
-                errors.append(f"line {no}: replace needs a one-line comment and one-line text")
-                continue
-            sp = c["spans"][0]
-            col = sp["start"] - ft.starts[no - 1]
-            ln = lines[no - 1]
-            close = f" {sp['close']}" if sp.get("close") else ""
-            if sp.get("close") and (sp["close"] in new):
-                errors.append(f"line {no}: new text contains the comment's closing marker")
-                continue
-            rest = ln[col + (sp["end"] - sp["start"]):]
-            repl[no] = ln[:col] + f"{sp['marker']} {new}{close}" + rest
-        else:
-            errors.append(f"line {no}: unknown action {e['action']}")
+        c = by_line.get(e["line"])
+        err = _edit_error(e, c)
+        if err is None and e["action"] == "delete":
+            err = _delete(ft, lines, c, e, drop, repl)
+        elif err is None and e["action"] == "replace":
+            err = _replace(ft, lines, c, e, repl)
+        elif err is None:
+            err = f"line {e['line']}: unknown action {e['action']}"
+        if err:
+            errors.append(err)
     if errors:
         return None, errors
-    out = []
-    for i, ln in enumerate(lines, 1):
-        if i in drop:
-            continue
-        out.append(repl.get(i, ln))
+    out = [repl.get(i, ln) for i, ln in enumerate(lines, 1) if i not in drop]
     return "\n".join(out), []
 
 
@@ -1102,21 +1285,14 @@ def unified(rel, old, new):
     return "".join(out)
 
 
-def cmd_diff(a):
-    data = read_json(os.path.join(a.dir, "findings.json"))
-    root = data["root"]
-    ids = set(a.ids.split(",")) if a.ids else None
-    disps = set(a.dispositions.split(",")) if a.dispositions else {"auto-fix"}
-    chosen = [f for f in data["findings"] if f.get("edit") or f.get("disposition") == "auto-fix"]
-    sel = []
-    for f in chosen:
-        if ids is not None:
-            if f["id"] in ids:
-                sel.append(f)
-        elif f.get("disposition") in disps:
-            sel.append(f)
+def _selected_edits(findings, ids, disps):
+    """Edits per file for the findings chosen by id, or else by disposition."""
     by_file = {}
-    for f in sel:
+    for f in findings:
+        if not (f.get("edit") or f.get("disposition") == "auto-fix"):
+            continue
+        if (f["id"] not in ids) if ids is not None else (f.get("disposition") not in disps):
+            continue
         e = dict(f.get("edit") or {"action": "delete"})
         e["line"] = f["line"]
         if e["action"] == "delete":
@@ -1124,36 +1300,55 @@ def cmd_diff(a):
         e["expect"] = (f.get("text") or "")[:40]
         e["id"] = f["id"]
         by_file.setdefault(f["file"], []).append(e)
+    return by_file
+
+
+def _refuse(edits, rel, reason):
+    return [dict(id=e["id"], file=rel, reason=reason) for e in edits]
+
+
+def _diff_file(root, rel, edits):
+    """(patch text or None, applied, refused) for one file's edits."""
+    lang = lang_of(rel)
+    try:
+        dirty = git(["status", "--porcelain", "--", rel], root).strip()
+    except (RuntimeError, FileNotFoundError):
+        dirty = "not a git repo"
+    if dirty:
+        return None, [], _refuse(edits, rel, "file has uncommitted changes")
+    with open(os.path.join(root, rel), encoding="utf-8") as fh:
+        old = fh.read()
+    good, refused = [], []
+    for e in edits:
+        trial, err = apply_edits(old, lang, [e])
+        if err:
+            refused += _refuse([e], rel, "; ".join(err))
+        elif skeleton(trial, lang) != skeleton(old, lang):
+            refused += _refuse([e], rel, "edit would change code")
+        else:
+            good.append(e)
+    if not good:
+        return None, [], refused
+    new, errs = apply_edits(old, lang, good)
+    if errs or skeleton(new, lang) != skeleton(old, lang):
+        reason = "edits conflict: " + "; ".join(errs or ["code changed"])
+        return None, [], refused + _refuse(good, rel, reason)
+    applied = [dict(id=e["id"], file=rel, line=e["line"], action=e["action"]) for e in good]
+    return unified(rel, old, new), applied, refused
+
+
+def cmd_diff(a):
+    data = read_json(os.path.join(a.dir, "findings.json"))
+    root = data["root"]
+    ids = set(a.ids.split(",")) if a.ids else None
+    disps = set(a.dispositions.split(",")) if a.dispositions else {"auto-fix"}
     patch, applied, refused = [], [], []
-    for rel, edits in sorted(by_file.items()):
-        lang = lang_of(rel)
-        try:
-            dirty = git(["status", "--porcelain", "--", rel], root).strip()
-        except (RuntimeError, FileNotFoundError):
-            dirty = "not a git repo"
-        if dirty:
-            refused += [dict(id=e["id"], file=rel, reason="file has uncommitted changes") for e in edits]
-            continue
-        with open(os.path.join(root, rel), encoding="utf-8") as fh:
-            old = fh.read()
-        good = []
-        for e in edits:
-            trial, err = apply_edits(old, lang, [e])
-            if err:
-                refused.append(dict(id=e["id"], file=rel, reason="; ".join(err)))
-            elif skeleton(trial, lang) != skeleton(old, lang):
-                refused.append(dict(id=e["id"], file=rel, reason="edit would change code"))
-            else:
-                good.append(e)
-        if not good:
-            continue
-        new, errs = apply_edits(old, lang, good)
-        if errs or skeleton(new, lang) != skeleton(old, lang):
-            refused += [dict(id=e["id"], file=rel, reason="edits conflict: " + "; ".join(errs or ["code changed"]))
-                        for e in good]
-            continue
-        applied += [dict(id=e["id"], file=rel, line=e["line"], action=e["action"]) for e in good]
-        patch.append(unified(rel, old, new))
+    for rel, edits in sorted(_selected_edits(data["findings"], ids, disps).items()):
+        p, ok, bad = _diff_file(root, rel, edits)
+        if p:
+            patch.append(p)
+        applied += ok
+        refused += bad
     ppath = os.path.join(a.dir, "clean.patch")
     with open(ppath, "w") as fh:
         fh.write("".join(patch))

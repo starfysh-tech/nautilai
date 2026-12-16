@@ -25,7 +25,12 @@ work=""
 trap 'if [ -n "$work" ]; then rm -rf "$work"; fi' EXIT
 work="$(mktemp -d "${TMPDIR:-/tmp}/ch-eval.XXXXXX")"
 mkdir -p "$work/repo" "$work/out"
-find "$here/fixtures" -maxdepth 1 -type f -exec cp {} "$work/repo/" \;
+# Fixtures carry a .fixture suffix so repo linters skip them (they are bad code
+# on purpose); the copy restores the real name the scanner keys on.
+for fx in "$here"/fixtures/*.fixture; do
+  name="$(basename "$fx")"
+  cp "$fx" "$work/repo/${name%.fixture}"
+done
 git -C "$work/repo" init -q
 git -C "$work/repo" add -A
 git -C "$work/repo" -c user.email=eval@example.com -c user.name=eval commit -qm fixtures
@@ -51,7 +56,7 @@ recall = (len(gold) - len(missed)) / len(gold) if gold else 1.0
 
 import os
 fx_dir = os.path.join(os.path.dirname(gold_path), "fixtures")
-fixtures = sorted(f for f in os.listdir(fx_dir) if os.path.isfile(os.path.join(fx_dir, f)))
+fixtures = sorted(f[:-len(".fixture")] for f in os.listdir(fx_dir) if f.endswith(".fixture"))
 passed = 0
 for f in fixtures:
     miss = [m for m in missed if m[0] == f]
