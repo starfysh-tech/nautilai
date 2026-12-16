@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "comment-hygiene",
-  "version": "2.48.0",
+  "version": "2.48.1",
   "description": "Analyze, report on, and clean up code comments in any repo using Stack Overflow's nine rules: a bundled scanner finds comments that repeat the code, commented-out code, unowned TODOs, copied code with no source, and stale docstrings, the model triages them, and clean applies one comment-only diff after your yes."
 }

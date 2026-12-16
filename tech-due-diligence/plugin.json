@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tech-due-diligence",
-  "version": "2.48.0",
+  "version": "2.48.1",
   "description": "Technical due diligence for any git repo and any stack — a stack inventory, secret, code-security, dependency, license, and infrastructure scanners, AI triage of every candidate against the cited code, and a code read of architecture, operations, and team risk. One evidence-cited report in buyer mode (red flags, deal impact, seller questions) or owner mode (ordered fix list)."
 }
