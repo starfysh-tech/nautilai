@@ -11,6 +11,7 @@ import http.server
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,8 @@ assert _spec and _spec.loader, f"cannot load comments.py at {_SCRIPT}"
 ch = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ch)
 
+GIT = shutil.which("git")
+assert GIT, "these tests need git on PATH"
 FAILURES = []
 
 
@@ -63,7 +66,7 @@ def make_repo(files):
         p.write_text(body)
     for cmd in (["init", "-q"], ["config", "user.email", "t@example.com"],
                 ["config", "user.name", "t"], ["add", "-A"], ["commit", "-qm", "init"]):
-        subprocess.run(["git", *cmd], cwd=root, check=True, capture_output=True)
+        subprocess.run([GIT, *cmd], cwd=root, check=True, capture_output=True)
     return root
 
 
@@ -159,10 +162,10 @@ report = open(os.path.join(out, "report.md")).read()
 check("report lists file:line", "`src/a.js:4`" in report, report[:400])
 diff = json.loads(run(["diff", out], root))
 check("diff applies the auto-fix edits", diff["edits"] == 3 and not diff["refused"], diff)
-chk = subprocess.run(["git", "apply", "--check", diff["patch"]], cwd=root, capture_output=True,
+chk = subprocess.run([GIT, "apply", "--check", diff["patch"]], cwd=root, capture_output=True,
                      text=True, check=False)
 check("git apply --check passes", chk.returncode == 0, chk.stderr)
-subprocess.run(["git", "apply", diff["patch"]], cwd=root, check=True)
+subprocess.run([GIT, "apply", diff["patch"]], cwd=root, check=True)
 check("code untouched after apply",
       Path(root, "src/a.js").read_text() == "x();\nif (x) {\n  y();\n}\nz();\n",
       Path(root, "src/a.js").read_text())
@@ -179,10 +182,10 @@ json.dump(dict(root=root2, findings=[
          text="y", edit=dict(action="delete")),
 ]), open(os.path.join(out2, "findings.json"), "w"))
 d = json.loads(run(["diff", out2, "--ids", "M1,M2"], root2))
-subprocess.run(["git", "apply", d["patch"]], cwd=root2, check=True)
+subprocess.run([GIT, "apply", d["patch"]], cwd=root2, check=True)
 check("replace keeps code and marker", Path(root2, "a.js").read_text() == "x(); // new note\nlet y = 2;\n",
       Path(root2, "a.js").read_text())
-subprocess.run(["git", "checkout", "-q", "--", "a.js"], cwd=root2, check=True)
+subprocess.run([GIT, "checkout", "-q", "--", "a.js"], cwd=root2, check=True)
 json.dump(dict(root=root2, findings=[
     dict(id="M3", file="a.js", line=2, end_line=2, rule="R1", disposition="ask-user",
          text="", edit=dict(action="replace", text="x */ evil(); /*")),
@@ -197,7 +200,7 @@ Path(root2, "a.js").write_text("x(); // old note\nlet y = 3; // y\n")
 d = json.loads(run(["diff", out2], root2))
 check("refuses a file with uncommitted changes",
       d["edits"] == 0 and d["refused"] and "uncommitted" in d["refused"][0]["reason"], d)
-subprocess.run(["git", "checkout", "-q", "--", "a.js"], cwd=root2, check=True)
+subprocess.run([GIT, "checkout", "-q", "--", "a.js"], cwd=root2, check=True)
 json.dump(dict(root=root2, findings=[
     dict(id="M5", file="a.js", line=1, end_line=1, rule="R1", disposition="auto-fix", text="something else"),
 ]), open(os.path.join(out2, "findings.json"), "w"))

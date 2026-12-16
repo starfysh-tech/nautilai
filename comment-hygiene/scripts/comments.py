@@ -32,6 +32,7 @@ import json
 import os
 import random
 import re
+import shutil
 import ssl
 import subprocess
 import sys
@@ -835,7 +836,10 @@ def read_json(work, name):
 
 def git(args, cwd):
     """Run git in cwd and return stdout, raising RuntimeError on failure."""
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
+    exe = shutil.which("git")
+    if not exe:
+        raise FileNotFoundError("git not found on PATH")
+    r = subprocess.run([exe, *args], cwd=cwd, capture_output=True, text=True, check=False)
     if r.returncode:
         raise RuntimeError(r.stderr.strip() or f"git {' '.join(args)} failed")
     return r.stdout
