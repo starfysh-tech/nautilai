@@ -293,25 +293,36 @@ def _at_boundary(text, i):
     return i == 0 or text[i - 1] == "\n" or text[i - 1] in WORD_BOUNDARY
 
 
+DEF_RE = re.compile(r"(async\s+)?def\s|class\s")
+BLOCK_RE = re.compile(r"(if|elif|else|for|while|try|except|finally|with)\b")
+
+
+def _code_lines_before(text, line_start, limit=12):
+    """Up to limit stripped code lines before line_start, nearest first."""
+    out, end = [], line_start - 1
+    while end >= 0 and len(out) < limit:
+        start = text.rfind("\n", 0, end) + 1
+        s = text[start:end].strip()
+        if s and not s.startswith("#"):
+            out.append(s)
+        end = start - 1
+    return out
+
+
 def _is_docstring(text, i):
     """True when a triple-quoted string at i starts a module, class or def body."""
     line_start = text.rfind("\n", 0, i) + 1
     if text[line_start:i].strip():
         return False
-    before = text[:line_start].rstrip()
-    if not before:
-        return True
-    lines = before.split("\n")
-    code = [ln for ln in lines if ln.strip() and not ln.strip().startswith("#")]
+    code = _code_lines_before(text, line_start)
     if not code:
         return True
-    if not code[-1].rstrip().endswith(":"):
+    if not code[0].endswith(":"):
         return False
-    for ln in reversed(code[-12:]):
-        s = ln.strip()
-        if re.match(r"(async\s+)?def\s|class\s", s):
+    for s in code:
+        if DEF_RE.match(s):
             return True
-        if s.endswith(":") and re.match(r"(if|elif|else|for|while|try|except|finally|with)\b", s):
+        if s.endswith(":") and BLOCK_RE.match(s):
             return False
     return False
 
@@ -334,6 +345,10 @@ class FileText:
     def col(self, off):
         """Return the 0-based column of offset off within its line."""
         return off - self.starts[self.lineno(off) - 1]
+
+    def line_end(self, no):
+        """Return the offset where line no (1-based) ends, before its newline."""
+        return self.starts[no] - 1 if no < len(self.starts) else len(self.text)
 
     def line(self, no):
         """Return line no (1-based), or an empty string when out of range."""
@@ -370,8 +385,7 @@ def _new_comment(ft, sp):
     """Build the comment record for one lexed span."""
     sl, el = ft.lineno(sp["start"]), ft.lineno(max(sp["end"] - 1, sp["start"]))
     before = ft.text[ft.starts[sl - 1]:sp["start"]]
-    line_end = ft.starts[el] - 1 if el < len(ft.starts) else len(ft.text)
-    after = ft.text[sp["end"]:line_end]
+    after = ft.text[sp["end"]:ft.line_end(el)]
     body = strip_marker(ft.text[sp["start"]:sp["end"]], sp)
     return dict(start_line=sl, end_line=el, kind=sp["kind"], marker=sp["marker"],
                 spans=[sp], whole_line=not before.strip() and not after.strip(),
@@ -1276,7 +1290,7 @@ def _delete(ft, lines, c, e, drop, repl):
     no, end = e["line"], e.get("end_line") or e["line"]
     if c["trailing"]:
         sp, col = c["spans"][0], c["col"]
-        tail = ft.text[sp["end"]:ft.starts[no] - 1 if no < len(ft.starts) else len(ft.text)]
+        tail = ft.text[sp["end"]:ft.line_end(no)]
         repl[no] = (lines[no - 1][:col].rstrip() + tail).rstrip()
     elif c["kind"] == "line":
         if not c["start_line"] <= no <= end <= c["end_line"]:

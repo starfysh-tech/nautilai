@@ -175,41 +175,44 @@ check("python trailing note kept",
 print("diff safety")
 root2 = make_repo({"a.js": "x(); // old note\nlet y = 2; // y\n"})
 out2 = tempfile.mkdtemp(prefix="ch-out-")
-json.dump(dict(root=root2, findings=[
+
+
+def diff_with(findings, *args):
+    """Write findings for root2 to out2 and return the parsed diff output."""
+    with open(os.path.join(out2, "findings.json"), "w", encoding="utf-8") as fh:
+        json.dump(dict(root=root2, findings=findings), fh)
+    return json.loads(run(["diff", out2, *args], root2))
+
+
+d = diff_with([
     dict(id="M1", file="a.js", line=1, end_line=1, rule="R1", disposition="ask-user",
          text="old note", edit=dict(action="replace", text="new note")),
     dict(id="M2", file="a.js", line=2, end_line=2, rule="R1", disposition="ask-user",
          text="y", edit=dict(action="delete")),
-]), open(os.path.join(out2, "findings.json"), "w"))
-d = json.loads(run(["diff", out2, "--ids", "M1,M2"], root2))
+], "--ids", "M1,M2")
 subprocess.run([GIT, "apply", d["patch"]], cwd=root2, check=True)
 check("replace keeps code and marker", Path(root2, "a.js").read_text() == "x(); // new note\nlet y = 2;\n",
       Path(root2, "a.js").read_text())
 subprocess.run([GIT, "checkout", "-q", "--", "a.js"], cwd=root2, check=True)
-json.dump(dict(root=root2, findings=[
+d = diff_with([
     dict(id="M3", file="a.js", line=2, end_line=2, rule="R1", disposition="ask-user",
          text="", edit=dict(action="replace", text="x */ evil(); /*")),
-]), open(os.path.join(out2, "findings.json"), "w"))
-Path(root2, "b.js").write_text("/* note */ x();\n")
-d = json.loads(run(["diff", out2, "--ids", "M3"], root2))
+], "--ids", "M3")
 check("line comment replace with code-looking text stays a comment", d["edits"] == 1, d)
-json.dump(dict(root=root2, findings=[
-    dict(id="M4", file="a.js", line=1, end_line=1, rule="R1", disposition="auto-fix", text="old note"),
-]), open(os.path.join(out2, "findings.json"), "w"))
 Path(root2, "a.js").write_text("x(); // old note\nlet y = 3; // y\n")
-d = json.loads(run(["diff", out2], root2))
+d = diff_with([
+    dict(id="M4", file="a.js", line=1, end_line=1, rule="R1", disposition="auto-fix", text="old note"),
+])
 check("refuses a file with uncommitted changes",
       d["edits"] == 0 and d["refused"] and "uncommitted" in d["refused"][0]["reason"], d)
 subprocess.run([GIT, "checkout", "-q", "--", "a.js"], cwd=root2, check=True)
-json.dump(dict(root=root2, findings=[
+d = diff_with([
     dict(id="M5", file="a.js", line=1, end_line=1, rule="R1", disposition="auto-fix", text="something else"),
-]), open(os.path.join(out2, "findings.json"), "w"))
-d = json.loads(run(["diff", out2], root2))
+])
 check("refuses when the comment changed since the scan", d["edits"] == 0 and d["refused"], d)
-json.dump(dict(root=root2, findings=[
+d = diff_with([
     dict(id="M6", file="../escape.js", line=1, end_line=1, rule="R1", disposition="auto-fix", text="x"),
-]), open(os.path.join(out2, "findings.json"), "w"))
-d = json.loads(run(["diff", out2], root2))
+])
 check("refuses a finding whose path leaves the repo",
       d["edits"] == 0 and "outside" in d["refused"][0]["reason"], d)
 empty = tempfile.mkdtemp(prefix="ch-out-")
