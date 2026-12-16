@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # --------------------------------------------------------------------------
@@ -373,9 +374,8 @@ def exempt_class(c, ft, idx):
     """Return the exempt class of a comment, or None."""
     text = c["text"]
     first = c["start_line"]
-    if first == 1 and ft.line(1).startswith("#!") and c["marker"] == "#":
-        if c["end_line"] == 1:
-            return "shebang"
+    if first == 1 and c["end_line"] == 1 and c["marker"] == "#" and ft.line(1).startswith("#!"):
+        return "shebang"
     if first <= 2 and ENCODING_RE.search(text) and len(text) < 120:
         return "encoding"
     if "SPDX-License-Identifier" in text or (LICENSE_RE.search(text) and idx <= 1 and first <= 40):
@@ -391,11 +391,12 @@ def load_gitattributes(root):
     pats = []
     p = os.path.join(root, ".gitattributes")
     if os.path.isfile(p):
-        for ln in open(p, encoding="utf-8", errors="replace"):
-            parts = ln.split()
-            if len(parts) >= 2 and any(a.startswith(("linguist-generated", "linguist-vendored"))
-                                       and not a.endswith("=false") for a in parts[1:]):
-                pats.append(parts[0])
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            for ln in fh:
+                parts = ln.split()
+                if len(parts) >= 2 and any(a.startswith(("linguist-generated", "linguist-vendored"))
+                                           and not a.endswith("=false") for a in parts[1:]):
+                    pats.append(parts[0])
     return pats
 
 
@@ -683,8 +684,13 @@ def check_comment(c, ft, comment_lines):
 # --------------------------------------------------------------------------
 # Scan
 # --------------------------------------------------------------------------
+def read_json(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 def git(args, cwd):
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
     if r.returncode:
         raise RuntimeError(r.stderr.strip() or f"git {' '.join(args)} failed")
     return r.stdout
@@ -754,6 +760,8 @@ def analyze_text(text, lang):
 def check_links(urls, limit=200):
     status = {}
     for u in sorted(urls)[:limit]:
+        if urllib.parse.urlsplit(u).scheme not in ("http", "https"):
+            continue  # never let urlopen reach file:// or custom schemes
         req = urllib.request.Request(u, method="HEAD", headers={"User-Agent": "comment-hygiene"})
         try:
             with urllib.request.urlopen(req, timeout=6) as r:
@@ -904,9 +912,9 @@ RULE_NAMES = {
 
 
 def cmd_report(a):
-    scan = json.load(open(os.path.join(a.dir, "scan.json")))
+    scan = read_json(os.path.join(a.dir, "scan.json"))
     tpath = os.path.join(a.dir, "triage.json")
-    triage = json.load(open(tpath)) if os.path.isfile(tpath) else None
+    triage = read_json(tpath) if os.path.isfile(tpath) else None
     items = {d["id"]: d for d in scan["candidates"] + scan["sample"]}
     findings, kept = [], {}
     if triage is None:
@@ -1092,7 +1100,7 @@ def unified(rel, old, new):
 
 
 def cmd_diff(a):
-    data = json.load(open(os.path.join(a.dir, "findings.json")))
+    data = read_json(os.path.join(a.dir, "findings.json"))
     root = data["root"]
     ids = set(a.ids.split(",")) if a.ids else None
     disps = set(a.dispositions.split(",")) if a.dispositions else {"auto-fix"}
@@ -1123,7 +1131,8 @@ def cmd_diff(a):
         if dirty:
             refused += [dict(id=e["id"], file=rel, reason="file has uncommitted changes") for e in edits]
             continue
-        old = open(os.path.join(root, rel), encoding="utf-8").read()
+        with open(os.path.join(root, rel), encoding="utf-8") as fh:
+            old = fh.read()
         good = []
         for e in edits:
             trial, err = apply_edits(old, lang, [e])

@@ -152,7 +152,8 @@ report = open(os.path.join(out, "report.md")).read()
 check("report lists file:line", "`src/a.js:4`" in report, report[:400])
 diff = json.loads(run(["diff", out], root))
 check("diff applies the auto-fix edits", diff["edits"] == 3 and not diff["refused"], diff)
-chk = subprocess.run(["git", "apply", "--check", diff["patch"]], cwd=root, capture_output=True, text=True)
+chk = subprocess.run(["git", "apply", "--check", diff["patch"]], cwd=root, capture_output=True,
+                     text=True, check=False)
 check("git apply --check passes", chk.returncode == 0, chk.stderr)
 subprocess.run(["git", "apply", diff["patch"]], cwd=root, check=True)
 check("code untouched after apply",
@@ -204,6 +205,9 @@ new, errs = ch.apply_edits('"""Doc."""\n', "python", [dict(line=1, action="delet
 check("a docstring is never edited", errs and new is None, errs)
 
 print()
+check("link check never opens non-http schemes",
+      ch.check_links({"file:///etc/passwd", "ftp://example.com/x"}) == {})
+
 if FAILURES:
     print(f"{len(FAILURES)} failure(s): {', '.join(FAILURES)}")
     sys.exit(1)
