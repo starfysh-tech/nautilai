@@ -161,6 +161,7 @@ class _Lexer:
     """One pass over a file. Each _try_* step returns the next offset, or None."""
 
     def __init__(self, text, cfg):
+        """Compile the marker tables for one language config."""
         self.text, self.cfg, self.n = text, cfg, len(text)
         self.line_m = sorted(cfg.get("line", []), key=len, reverse=True)
         self.block_m = sorted(cfg.get("block", []), key=lambda p: len(p[0]), reverse=True)
@@ -179,6 +180,7 @@ class _Lexer:
         self.jump = re.compile("[" + "".join(re.escape(c) for c in sorted(firsts)) + "]")
 
     def run(self):
+        """Walk the text once and return the comment spans found."""
         steps = (self._try_newline, self._try_multi, self._try_block, self._try_line,
                  self._try_heredoc, self._try_char, self._try_string)
         i = 0
@@ -193,10 +195,12 @@ class _Lexer:
         return self.out
 
     def _eol(self, i):
+        """Return the offset of the newline ending the line at i, or the text length."""
         j = self.text.find("\n", i)
         return self.n if j == -1 else j
 
     def _try_newline(self, i):
+        """Step past a newline, and past a pending heredoc body if one is open."""
         if self.text[i] != "\n":
             return None
         i += 1
@@ -209,6 +213,7 @@ class _Lexer:
         return i
 
     def _try_multi(self, i):
+        """Consume a multi-line string, recording it when it is a docstring."""
         text = self.text
         hit = next((m for m in self.multi if text.startswith(m, i)), None)
         if not hit:
@@ -220,9 +225,11 @@ class _Lexer:
         return j
 
     def _marker_ok(self, marker, i):
+        """Allow a whitespace-sensitive marker only at a word boundary."""
         return not (marker in self.ws and not _at_boundary(self.text, i))
 
     def _try_block(self, i):
+        """Consume a block comment, marking doc blocks such as /** */."""
         text = self.text
         hit = next((p for p in self.block_m if text.startswith(p[0], i)), None)
         if not hit or not self._marker_ok(hit[0], i):
@@ -236,6 +243,7 @@ class _Lexer:
         return j
 
     def _try_line(self, i):
+        """Consume a line comment to the end of its line."""
         text = self.text
         hit = next((m for m in self.line_m if text.startswith(m, i)), None)
         if not hit or not self._marker_ok(hit, i):
@@ -247,6 +255,7 @@ class _Lexer:
         return j
 
     def _try_heredoc(self, i):
+        """Note a heredoc opener so its body is skipped at the next newline."""
         if not (self.cfg.get("heredoc") and self.text.startswith("<<", i)):
             return None
         m = HEREDOC_RE.match(self.text, i)
@@ -256,12 +265,14 @@ class _Lexer:
         return m.end()
 
     def _try_char(self, i):
+        """Skip a character literal so its quote isn't read as a string."""
         if self.text[i] != "'" or not self.cfg.get("chars"):
             return None
         m = CHAR_RE.match(self.text, i)
         return m.end() if m else i + 1
 
     def _try_string(self, i):
+        """Skip a string literal so markers inside it aren't read as comments."""
         text, ch = self.text, self.text[i]
         if ch not in self.strings:
             return None
@@ -275,6 +286,7 @@ class _Lexer:
 
 
 def _at_boundary(text, i):
+    """True when offset i starts a line or follows a word-boundary character."""
     return i == 0 or text[i - 1] == "\n" or text[i - 1] in WORD_BOUNDARY
 
 
@@ -305,18 +317,23 @@ def _is_docstring(text, i):
 # Comment model
 # --------------------------------------------------------------------------
 class FileText:
+    """Source text with offset-to-line lookups."""
     def __init__(self, text):
+        """Index line start offsets for the text."""
         self.text = text
         self.starts = [0] + [m.end() for m in re.finditer("\n", text)]
         self.lines = text.split("\n")
 
     def lineno(self, off):
+        """Return the 1-based line number holding offset off."""
         return bisect.bisect_right(self.starts, off)
 
     def col(self, off):
+        """Return the 0-based column of offset off within its line."""
         return off - self.starts[self.lineno(off) - 1]
 
     def line(self, no):
+        """Return line no (1-based), or an empty string when out of range."""
         return self.lines[no - 1] if 0 < no <= len(self.lines) else ""
 
 
@@ -347,6 +364,7 @@ def strip_marker(raw, span):
 
 
 def _new_comment(ft, sp):
+    """Build the comment record for one lexed span."""
     sl, el = ft.lineno(sp["start"]), ft.lineno(max(sp["end"] - 1, sp["start"]))
     before = ft.text[ft.starts[sl - 1]:sp["start"]]
     line_end = ft.starts[el] - 1 if el < len(ft.starts) else len(ft.text)
@@ -427,6 +445,7 @@ def exempt_class(c, ft, idx):
 
 
 def load_gitattributes(root):
+    """Return the paths .gitattributes marks as generated or vendored."""
     pats = []
     p = os.path.join(root, ".gitattributes")
     if os.path.isfile(p):
@@ -440,6 +459,7 @@ def load_gitattributes(root):
 
 
 def file_skip_reason(rel, gattr):
+    """Return why a file is skipped, or None when it should be scanned."""
     parts = rel.split("/")
     name = parts[-1]
     if any(p in VENDOR_DIRS for p in parts[:-1]):
@@ -456,6 +476,7 @@ def file_skip_reason(rel, gattr):
 
 
 def lang_of(rel):
+    """Return the language key for a path, or None when unsupported."""
     name = os.path.basename(rel)
     if name in NAMES:
         return NAMES[name]
@@ -534,6 +555,7 @@ def _reads_as_prose(s, stop):
 
 
 def code_like(line):
+    """Guess whether a comment line is commented-out code rather than prose."""
     s = line.strip()
     if not s or len(s) > 200:
         return False
@@ -549,6 +571,7 @@ def code_like(line):
 
 
 def ident_tokens(code):
+    """Split code into lower-cased identifiers, word parts and operators."""
     toks = set()
     for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*|\d+|\+\+|--|[+\-*/=<>!]=?|\(", code):
         toks.add(w.lower())
@@ -579,6 +602,7 @@ def restates(comment, code):
 
 
 def next_code_line(ft, after, comment_lines):
+    """Return the first code line within two lines after a comment, or ''."""
     for no in range(after + 1, min(after + 3, len(ft.lines)) + 1):
         s = ft.line(no).strip()
         if s and no not in comment_lines:
@@ -608,6 +632,7 @@ def _def_signature(c, ft):
 
 
 def _signature_params(sig):
+    """Return the parameter names declared in a def signature."""
     m = re.search(r"def\s+\w+\s*\((.*)\)", sig, re.S)
     if not m:
         return set()
@@ -652,12 +677,14 @@ def stale_docstring(c, ft):
 
 
 def candidate(rule, kind, disp, c, line, why, end_line=None):
+    """Build one scanner candidate for comment c."""
     return dict(rule=rule, kind=kind, disposition=disp, line=line,
                 end_line=end_line or line, why=why, comment_kind=c["kind"],
                 trailing=c["trailing"])
 
 
 def _check_todo(c):
+    """R9: flag an incomplete-work marker with no owner, issue or link."""
     for no, t in c["lines"]:
         m = TODO_RE.search(t)
         if not m:
@@ -671,6 +698,7 @@ def _check_todo(c):
 
 
 def _check_copied(c):
+    """R6: flag copied code whose comment gives no source link."""
     lines = c["lines"]
     for k, (no, t) in enumerate(lines):
         if not COPIED_RE.search(t):
@@ -684,12 +712,14 @@ def _check_copied(c):
 
 
 def _check_http(c):
+    """R7: flag http:// links that aren't on the safe list."""
     return [candidate("R7", "insecure-url", "ask-user", c, no, f"http:// link: {u}")
             for no, t in c["lines"] for u in URL_RE.findall(t)
             if u.startswith("http://") and not SAFE_HTTP.match(u)]
 
 
 def _check_stale(c, ft):
+    """STALE: flag a docstring that names parameters the function lacks."""
     unknown = stale_docstring(c, ft)
     if not unknown:
         return []
@@ -699,6 +729,7 @@ def _check_stale(c, ft):
 
 
 def _check_restates(c, ft, comment_lines):
+    """R1: flag a one-line comment that repeats the code it sits on."""
     if len(c["lines"]) != 1 or TODO_RE.search(c["text"]):
         return []
     if c["trailing"] and CLOSING_RE.match(c["code_before"]) and 0 < len(c["text"].split()) <= 6:
@@ -742,6 +773,7 @@ def _code_runs(lines):
 
 
 def _check_dead_code(c):
+    """CODE: flag runs of commented-out code."""
     if c["kind"] not in ("line", "block") or c["trailing"]:
         return []
     body = dict(c["lines"])
@@ -774,6 +806,7 @@ def _check_hints(c, found):
 
 
 def check_comment(c, ft, comment_lines):
+    """Run every rule over one comment and return its candidates."""
     out = _check_todo(c) + _check_copied(c) + _check_http(c)
     if c["kind"] in ("doc", "docstring"):
         return out + _check_stale(c, ft)
@@ -794,12 +827,14 @@ def work_dir(path, need):
 
 
 def read_json(work, name):
+    """Load a JSON file from the work dir after resolving its real path."""
     path = os.path.realpath(os.path.join(work, name))
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
 
 
 def git(args, cwd):
+    """Run git in cwd and return stdout, raising RuntimeError on failure."""
     r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
     if r.returncode:
         raise RuntimeError(r.stderr.strip() or f"git {' '.join(args)} failed")
@@ -807,6 +842,7 @@ def git(args, cwd):
 
 
 def repo_files(path):
+    """Return (root, relative paths, is_git) for the files to scan."""
     path = os.path.abspath(path)
     base = path if os.path.isdir(path) else os.path.dirname(path)
     try:
@@ -824,6 +860,7 @@ def repo_files(path):
 
 
 def read_text(abspath):
+    """Read a file as text, returning (text, None) or (None, skip reason)."""
     try:
         if os.path.getsize(abspath) > MAX_BYTES:
             return None, "too large"
@@ -910,6 +947,7 @@ def _status(url, method, hops=5):
 
 
 def check_links(urls, limit=200):
+    """Return the HTTP status, or an error name, for each http(s) URL."""
     status = {}
     for u in sorted(urls)[:limit]:
         if urllib.parse.urlsplit(u).scheme not in ("http", "https"):
@@ -928,6 +966,7 @@ class _Scan:
     """Running totals for one scan over a repo's files."""
 
     def __init__(self, root, gattr):
+        """Start empty tallies for a scan of root."""
         self.root, self.gattr = root, gattr
         self.not_scanned, self.not_code, self.exempt = {}, {}, {}
         self.candidates, self.sample_pool = [], []
@@ -935,9 +974,11 @@ class _Scan:
         self.todo_total = self.scanned = self.comment_total = 0
 
     def skip(self, reason, rel):
+        """Record a file left out of the scan and why."""
         self.not_scanned.setdefault(reason, []).append(rel)
 
     def add_file(self, rel):
+        """Lex one file and add its comments and candidates to the scan."""
         reason = file_skip_reason(rel, self.gattr)
         if reason:
             self.skip(reason, rel)
@@ -970,6 +1011,7 @@ class _Scan:
             self.candidates.append(cd)
 
     def _tally(self, rel, c, lang):
+        """Count TODOs, URLs and issue references in one comment."""
         self.comment_total += 1
         for no, t in c["lines"]:
             self.todo_total += len(TODO_RE.findall(t))
@@ -994,6 +1036,7 @@ class _Scan:
                 for i, (rel, c, lang) in enumerate(picked, 1)]
 
     def add_dead_links(self, link_status):
+        """Add an R7 candidate for each place a failing link appears."""
         for u, st in link_status.items():
             if isinstance(st, int) and st < 400:
                 continue
@@ -1005,6 +1048,7 @@ class _Scan:
                     why=f"link returned {st}: {u}", text=u, comment_kind="line", trailing=False))
 
     def inventory(self, link_status, checked):
+        """Return the work-marker count, URL and issue-reference inventory for scan.json."""
         return dict(todo_total=self.todo_total,
                     urls=[dict(url=u, where=w[:5], count=len(w),
                                status=(link_status or {}).get(u))
@@ -1015,6 +1059,7 @@ class _Scan:
 
 
 def cmd_scan(a):
+    """Scan a repo, write scan.json to --out or a temp dir, and print a summary."""
     root, files, is_git = repo_files(a.path)
     sc = _Scan(root, load_gitattributes(root))
     for rel in files:
@@ -1069,10 +1114,12 @@ RULE_NAMES = {
 
 
 def _untriaged(d):
+    """Return a scanner candidate as an unreviewed finding."""
     return dict(d, reviewed=False, edit=None, note="")
 
 
 def _triaged(v, base):
+    """Return a finding with the triage verdict v laid over its candidate."""
     f = dict(base)
     for k in ("rule", "kind", "file", "line", "end_line", "disposition", "why"):
         if v.get(k) is not None:
@@ -1103,6 +1150,7 @@ def merge_triage(scan, triage):
 
 
 def _count(findings, key):
+    """Count findings by the value of key."""
     out = {}
     for f in findings:
         out[f[key]] = out.get(f[key], 0) + 1
@@ -1110,6 +1158,7 @@ def _count(findings, key):
 
 
 def _summary_lines(scan, triage, by_rule, by_disp, kept):
+    """Return the report's header and per-rule summary table."""
     L = [f"# Comment hygiene report: {os.path.basename(scan['root'])}", "",
          f"Scanned {scan['files_scanned']} files and {scan['comments_seen']} comments at "
          f"{scan['scanned_at']}." + ("" if triage else " Not yet triaged: every scanner "
@@ -1123,6 +1172,7 @@ def _summary_lines(scan, triage, by_rule, by_disp, kept):
 
 
 def _inventory_lines(scan, findings):
+    """Return the report's inventory section."""
     inv = scan["inventory"]
     plain = sum(1 for u in inv["urls"] if u["url"].startswith("http://"))
     dead = sum(1 for u in inv["urls"] if u.get("status") is not None and
@@ -1143,6 +1193,7 @@ def _inventory_lines(scan, findings):
 
 
 def _finding_line(f):
+    """Return the report line for one finding."""
     end = f.get("end_line", f["line"])
     loc = f"{f['file']}:{f['line']}" + (f"-{f['end_line']}" if end != f["line"] else "")
     note = (f.get("note") or f.get("why", "")).strip()
@@ -1157,6 +1208,7 @@ def _finding_line(f):
 
 
 def _findings_lines(findings):
+    """Return the report's findings section, grouped by file."""
     L = ["", "## Findings", ""]
     if not findings:
         L.append("None.")
@@ -1174,6 +1226,7 @@ def _findings_lines(findings):
 
 
 def cmd_report(a):
+    """Merge triage into findings.json and write report.md."""
     work = work_dir(a.dir, "scan.json")
     scan = read_json(work, "scan.json")
     has_triage = os.path.isfile(os.path.join(work, "triage.json"))
@@ -1208,6 +1261,7 @@ def skeleton(text, lang):
 
 
 def _span_col(ft, c, no):
+    """Return the comment's first span and its column on line no."""
     sp = c["spans"][0]
     return sp, sp["start"] - ft.starts[no - 1]
 
@@ -1226,6 +1280,7 @@ def _edit_error(e, c):
 
 
 def _delete(ft, lines, c, e, drop, repl):
+    """Apply a delete edit to lines, returning an error string or None."""
     no, end = e["line"], e.get("end_line") or e["line"]
     if c["trailing"]:
         sp, col = _span_col(ft, c, no)
@@ -1247,6 +1302,7 @@ def _delete(ft, lines, c, e, drop, repl):
 
 
 def _replace(ft, lines, c, e, repl):
+    """Apply a one-line replace edit, returning an error string or None."""
     no = e["line"]
     new = (e.get("text") or "").strip()
     if not new or "\n" in new or c["start_line"] != c["end_line"] or len(c["spans"]) != 1:
@@ -1288,6 +1344,7 @@ def apply_edits(text, lang, edits):
 
 
 def unified(rel, old, new):
+    """Return a unified diff of old and new for path rel."""
     a = old.splitlines(keepends=True)
     b = new.splitlines(keepends=True)
     out = []
@@ -1315,6 +1372,7 @@ def _selected_edits(findings, ids, disps):
 
 
 def _refuse(edits, rel, reason):
+    """Return a refusal record for each edit, with the reason."""
     return [dict(id=e["id"], file=rel, reason=reason) for e in edits]
 
 
@@ -1352,6 +1410,7 @@ def _diff_file(root, rel, edits):
 
 
 def cmd_diff(a):
+    """Write clean.patch for the selected findings and list refusals."""
     work = work_dir(a.dir, "findings.json")
     data = read_json(work, "findings.json")
     root = data["root"]
@@ -1373,6 +1432,7 @@ def cmd_diff(a):
 
 
 def main(argv=None):
+    """Parse arguments and run the scan, report or diff command."""
     p = argparse.ArgumentParser(prog="comments.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("scan")

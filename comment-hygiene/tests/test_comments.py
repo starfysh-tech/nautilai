@@ -28,6 +28,7 @@ FAILURES = []
 
 
 def check(label, cond, detail=""):
+    """Print ok or FAIL for one assertion and record failures."""
     if cond:
         print(f"  ok   {label}")
     else:
@@ -42,16 +43,19 @@ def bodies(text, lang):
 
 
 def rules(text, lang):
+    """Return (rule, kind, line) per candidate, plus exempt and note, for text."""
     _, cands, exempt, note = ch.analyze_text(text, lang)
     return [(c["rule"], c["kind"], c["line"]) for c in cands], exempt, note
 
 
 def run(args, cwd):
+    """Run comments.py with args in cwd and return its stdout."""
     return subprocess.run([sys.executable, str(_SCRIPT), *args], cwd=cwd,
                           capture_output=True, text=True, check=True).stdout
 
 
 def make_repo(files):
+    """Commit files to a new git repo in a temp dir and return its path."""
     root = tempfile.mkdtemp(prefix="ch-test-")
     for rel, body in files.items():
         p = Path(root) / rel
@@ -229,6 +233,7 @@ class _Links(http.server.BaseHTTPRequestHandler):
     """Loopback server: /moved redirects to /ok, /nohead refuses HEAD, /gone is 404."""
 
     def _answer(self, head):
+        """Send the status the route table gives for this path."""
         if self.path == "/moved":
             self.send_response(301)
             self.send_header("Location", "/ok")
@@ -240,9 +245,11 @@ class _Links(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_HEAD(self):  # noqa: N802 - http.server's method name
+        """Answer HEAD from the route table."""
         self._answer(True)
 
     def do_GET(self):  # noqa: N802 - http.server's method name
+        """Answer GET from the route table."""
         self._answer(False)
 
     def log_message(self, *args):
