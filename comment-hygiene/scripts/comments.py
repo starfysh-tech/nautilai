@@ -490,6 +490,9 @@ def code_like(line):
     # "Risk = volume / 3000" documents a formula; code names rarely start Title-case.
     if re.match(r"^[A-Z][a-z]+\s*=\s*[^=]", s):
         return False
+    # "Format: { KEY: VALUE }" or "Example: foo()" labels a shape; it isn't code.
+    if re.match(r"^[A-Z][a-z]+:\s+\S", s):
+        return False
     if s.endswith((";", "{", "}", "};", "});", "),", "],")) or s in ("}", "]", ")", "end"):
         return True
     if CODE_STRONG.match(s):

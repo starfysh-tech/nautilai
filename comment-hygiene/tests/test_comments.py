@@ -208,6 +208,9 @@ print()
 check("link check never opens non-http schemes",
       ch.check_links({"file:///etc/passwd", "ftp://example.com/x"}) == {})
 
+check("a Title-case label before a shape is not code",
+      not ch.code_like("Format: { THEME_NAME: CSS_SELECTOR }"))
+
 if FAILURES:
     print(f"{len(FAILURES)} failure(s): {', '.join(FAILURES)}")
     sys.exit(1)

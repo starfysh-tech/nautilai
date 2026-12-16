@@ -65,6 +65,13 @@ candidates on `AppletScriptorium` (`# Parse playlist` above `parse_playlist()`)
 are the article's rule 1. A hand-written triage of those candidates produced an
 8-line patch that applied to a copy and still compiled.
 
+A third read-only scan, of `core4-dev-team-metrics` (81 TypeScript/TSX files,
+131 comments), flagged `// Format: { THEME_NAME: CSS_SELECTOR }` as
+commented-out code with an auto-fix disposition. The scanner now treats a
+Title-case label followed by a colon as prose. After the fix it reports two R1
+candidates there, both true rule-1 cases, and the counts on the first two repos
+are unchanged.
+
 ## Known limitations
 
 - The lexer is a heuristic, not a parser. A JS regex literal containing a quote
