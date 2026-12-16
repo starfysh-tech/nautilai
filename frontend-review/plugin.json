@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "frontend-review",
-  "version": "2.46.0",
+  "version": "2.47.0",
   "description": "Audit a React + Tailwind frontend for architecture and design-token health — component size, prop drilling, duplicate-primitive reuse, folder organization, and Tailwind token violations (arbitrary values, dynamic class concatenation, hardcoded colors). Auto-detects the frontend source root; findings cite file:line."
 }
