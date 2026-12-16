@@ -6,6 +6,10 @@ context: fork
 allowed-tools: [Read, Glob, Grep, Task, Bash(python3:*), Bash(grep:*)]
 ---
 
+> **Codex** — Run the bundled scanner on demand. The Claude write guard is inactive in Codex. Redact matches from output and reports.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths. Use the invocation text after the skill name as `$ARGUMENTS`. Use authorized Codex workers when available, otherwise run read-only passes sequentially and disclose the lack of independent review.
+
 # PHI Scan
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

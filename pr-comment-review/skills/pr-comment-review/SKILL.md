@@ -5,6 +5,10 @@ allowed-tools: Read, Edit, Write, Grep, Glob, Task, AskUserQuestion, Bash(gh:*),
 disable-model-invocation: true
 ---
 
+> **Codex** — Use gh api graphql for review threads when GitHub tools are absent. Keep approval gates for edits and for pushing or posting replies.
+>
+> Skip ToolSearch and ask in chat at approval gates. Use authorized Codex workers when available, otherwise run read-only passes sequentially and disclose the lack of independent review.
+
 # PR Comment Review
 
 Process and **address** reviewer feedback on the current PR. This is the *responsive* half of the review loop — something else (a human, `/review`, or `pr-review-toolkit`'s `/review-pr`) *generates* the comments; this skill fetches them, categorizes them, implements the agreed fixes behind approval gates, pushes, and replies. It does **not** produce a review itself.

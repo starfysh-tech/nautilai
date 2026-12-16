@@ -31,6 +31,15 @@ anything about live issues, use the official plugin.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add sentry-hygiene@nautilai`.
+Invoke `$sentry-hygiene:sentry-hygiene`.
+
+Check SDK versions against official documentation and trace captured fields locally. Report missing access and keep sensitive data out of examples.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install sentry-hygiene@nautilai
@@ -72,7 +81,7 @@ touching PII handling or sampling behavior is `ask-user`, never self-resolved.
 
 ## Runtime
 
-**Claude Code only — not currently ported to Hermes Agent.** Porting to Hermes must be
+**Claude Code and Codex — not currently ported to Hermes Agent.** Porting to Hermes must be
 additive per [`docs/conventions/dual-runtime.md`](../docs/conventions/dual-runtime.md), and
 the port hasn't been done. Nothing in the two repo-only workflows is Claude-specific, so a
 future Hermes port is possible; it simply isn't wired yet.

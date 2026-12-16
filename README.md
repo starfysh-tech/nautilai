@@ -20,6 +20,18 @@ well-crafted tools.
 
 ## Install a plugin
 
+### Codex
+
+```sh
+codex plugin marketplace add starfysh-tech/nautilai
+codex plugin add review-plan@nautilai
+```
+
+Use any plugin name from the table below. See the [Codex guide](docs/codex.md)
+for invocation, setup and differences in hook and worker support.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install <plugin>@nautilai
@@ -29,7 +41,7 @@ After installing, reload plugins if prompted, then invoke the plugin's skill.
 
 ## Plugins
 
-| Plugin | Description | Install | Docs |
+| Plugin | Description | Claude Code install | Docs |
 |---|---|---|---|
 | **commitcraft** | AI git workflow toolkit — conventional commits, issue validation, PR creation, and release guidance. | `/plugin install commitcraft@nautilai` | [commitcraft/](./commitcraft/README.md) |
 | **relay** | Session continuity for Claude Code: transcript-grounded handoff documents that a fresh session picks up automatically, plus context recovery after auto-compaction. Ships the handoff skill. | `/plugin install relay@nautilai` | [relay/](./relay/README.md) |

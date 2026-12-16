@@ -5,6 +5,11 @@ argument-hint: "[repo-path] [--mode owner|buyer] [--claims file] [--allow-accoun
 allowed-tools: [Read, Glob, Grep, Write, Task, Bash(python3:*), Bash(git:*), Bash(mkdir:*), Bash(gitleaks:*), Bash(semgrep:*), Bash(osv-scanner:*), Bash(trivy:*), Bash(npm:*), Bash(pnpm:*), Bash(pip-audit:*), Bash(govulncheck:*), Bash(cargo:*), Bash(cargo-audit:*), Bash(bundle-audit:*), Bash(bundler-audit:*), Bash(hadolint:*), Bash(checkov:*), Bash(scc:*), Bash(cloc:*)]
 ---
 
+> **Codex** — Run bundled inventory and available scanners locally. Identify missing tools as coverage gaps and redact sensitive evidence.
+>
+> In Codex, this path rule takes precedence over the unresolved-token stop below.
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths. Use authorized Codex workers when available, otherwise run read-only passes sequentially and disclose the lack of independent review.
+
 # Tech Due Diligence
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

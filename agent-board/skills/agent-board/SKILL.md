@@ -3,6 +3,10 @@ name: agent-board
 description: Work, file, and answer cards on an Agent Board, a shared work board reached through the agent-board MCP server. Use when the user says "work the board", "what's on the board", "file a card", "put this on the board", "what's waiting on me", "answer the blocked card", "make a board dashboard", or names a card by number, or when agent-board tools (next, progress, done, create, view) are available and the task is to pull or route work.
 ---
 
+> **Codex** — Use the configured agent-board MCP tools. If absent, follow the Codex connection instructions in the setup guide before leasing a card. Skip Claude server setup.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths. If disconnected, ask the user to configure the trusted board URL and bearer_token_env_var in Codex MCP settings. Never request the token in chat.
+
 # Agent Board
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

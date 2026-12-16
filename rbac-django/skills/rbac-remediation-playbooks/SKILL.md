@@ -7,6 +7,10 @@ context: fork
 allowed-tools: [Read, Glob, Grep, Bash(python3:*), Bash(rg:*), Bash(ast-grep:*), Write]
 ---
 
+> **Codex** — Build local playbooks from the selected findings. Preview issue drafts and get approval before publishing with gh.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths.
+
 # RBAC Remediation Playbooks
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

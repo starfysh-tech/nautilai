@@ -59,12 +59,18 @@ Create a new plugin in this repo and register it. Plugin name comes from `$ARGUM
 }
 ```
 
-6. **Wire release-please versioning** — in `release-please-config.json`, append two
+   **Register in Codex** using the [packaging checklist](../../../docs/codex.md#maintaining-a-plugin).
+   Add the portable manifest, catalog entry and skill guidance. Include the qualified
+   invocation in both the README and install page. Run `python3 .github/scripts/check-codex.py`
+   after wiring versions and docs.
+
+6. **Wire release-please versioning** — in `release-please-config.json`, append three
    `extra-files` entries to the `.` package so the linked version syncs into the new files
    on every release (paths are repo-root-relative; `plugins[N]` is the new entry's index in
    `marketplace.json`):
 
 ```json
+{ "type": "json", "path": "<name>/plugin.json", "jsonpath": "$.version" },
 { "type": "json", "path": "<name>/.claude-plugin/plugin.json", "jsonpath": "$.version" },
 { "type": "json", "path": ".claude-plugin/marketplace.json", "jsonpath": "$.plugins[N].version" }
 ```

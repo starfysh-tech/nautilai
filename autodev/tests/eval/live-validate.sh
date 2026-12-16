@@ -29,7 +29,7 @@ grade() {
   while IFS=$'\t' read -r id sec re; do
     [[ -z "$id" || "$id" == \#* ]] && continue
     total=$((total + 1))
-    if section "$1" "$sec" | grep -qiE -- "$re"; then
+    if section "$1" "$sec" | grep -iE -- "$re" >/dev/null; then
       passed=$((passed + 1)); printf '  ok   %s\n' "$id"
     else
       printf '  FAIL %s\n' "$id"

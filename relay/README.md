@@ -27,6 +27,15 @@ asking the model to remember.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add relay@nautilai`.
+Invoke `$relay:handoff`.
+
+Codex drafts a manual handoff from the visible conversation and repository state. Save it to a file and supply that file to the next session. Automatic pickup and transcript recovery require Claude Code.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install relay@nautilai
