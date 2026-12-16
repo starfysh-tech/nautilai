@@ -784,8 +784,17 @@ def check_comment(c, ft, comment_lines):
 # --------------------------------------------------------------------------
 # Scan
 # --------------------------------------------------------------------------
-def read_json(path):
-    with open(path, encoding="utf-8") as fh:
+def work_dir(path, need):
+    """The resolved output directory; exits with a message if it lacks the file need."""
+    real = os.path.realpath(path)
+    if not os.path.isfile(os.path.join(real, need)):
+        step = "scan --out DIR" if need == "scan.json" else "report DIR"
+        sys.exit(f"comments.py: {path} has no {need}; run `comments.py {step}` first")
+    return real
+
+
+def read_json(work, name):
+    with open(os.path.join(work, name), encoding="utf-8") as fh:
         return json.load(fh)
 
 
@@ -1164,17 +1173,18 @@ def _findings_lines(findings):
 
 
 def cmd_report(a):
-    scan = read_json(os.path.join(a.dir, "scan.json"))
-    tpath = os.path.join(a.dir, "triage.json")
-    triage = read_json(tpath) if os.path.isfile(tpath) else None
+    work = work_dir(a.dir, "scan.json")
+    scan = read_json(work, "scan.json")
+    has_triage = os.path.isfile(os.path.join(work, "triage.json"))
+    triage = read_json(work, "triage.json") if has_triage else None
     findings, kept = merge_triage(scan, triage)
     findings.sort(key=lambda f: (f.get("file", ""), f.get("line", 0)))
-    with open(os.path.join(a.dir, "findings.json"), "w") as fh:
+    with open(os.path.join(work, "findings.json"), "w") as fh:
         json.dump(dict(root=scan["root"], findings=findings, kept=kept), fh, indent=1)
     by_rule, by_disp = _count(findings, "rule"), _count(findings, "disposition")
     L = (_summary_lines(scan, triage, by_rule, by_disp, kept)
          + _inventory_lines(scan, findings) + _findings_lines(findings))
-    with open(os.path.join(a.dir, "report.md"), "w") as fh:
+    with open(os.path.join(work, "report.md"), "w") as fh:
         fh.write("\n".join(L) + "\n")
     print(json.dumps(dict(report=os.path.join(a.dir, "report.md"),
                           findings=os.path.join(a.dir, "findings.json"),
@@ -1341,7 +1351,8 @@ def _diff_file(root, rel, edits):
 
 
 def cmd_diff(a):
-    data = read_json(os.path.join(a.dir, "findings.json"))
+    work = work_dir(a.dir, "findings.json")
+    data = read_json(work, "findings.json")
     root = data["root"]
     ids = set(a.ids.split(",")) if a.ids else None
     disps = set(a.dispositions.split(",")) if a.dispositions else {"auto-fix"}
@@ -1353,7 +1364,7 @@ def cmd_diff(a):
         applied += ok
         refused += bad
     ppath = os.path.join(a.dir, "clean.patch")
-    with open(ppath, "w") as fh:
+    with open(os.path.join(work, "clean.patch"), "w") as fh:
         fh.write("".join(patch))
     print(json.dumps(dict(patch=ppath if patch else None, root=root, edits=len(applied),
                           files=len(patch), applied=applied, refused=refused), indent=1))

@@ -205,6 +205,11 @@ json.dump(dict(root=root2, findings=[
 d = json.loads(run(["diff", out2], root2))
 check("refuses a finding whose path leaves the repo",
       d["edits"] == 0 and "outside" in d["refused"][0]["reason"], d)
+empty = tempfile.mkdtemp(prefix="ch-out-")
+bad = subprocess.run([sys.executable, str(_SCRIPT), "report", empty], capture_output=True,
+                     text=True, check=False)
+check("report on a dir with no scan says what to run",
+      bad.returncode == 1 and "run `comments.py scan" in bad.stderr, bad.stderr)
 text = "a = 1  # one\n"
 new, errs = ch.apply_edits(text, "python", [dict(line=1, action="replace", text="one")])
 check("apply_edits keeps the code skeleton", ch.skeleton(new, "python") == ch.skeleton(text, "python") and not errs)
