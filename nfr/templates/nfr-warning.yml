@@ -1,0 +1,34 @@
+name: NFR warning
+on:
+  workflow_run:
+    workflows: [NFR]
+    types: [completed]
+permissions:
+  actions: read
+  pull-requests: write
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # Never load PR code or artifacts in this privileged workflow.
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const run = context.payload.workflow_run
+            const { data: { jobs } } = await github.rest.actions.listJobsForWorkflowRun({
+              ...context.repo, run_id: run.id
+            })
+            if (!jobs.some(job => job.steps?.some(step =>
+              step.name === 'Missing NFR plan' && step.conclusion === 'success'))) return
+            const { data: pulls } = await github.rest.pulls.list({
+              ...context.repo, state: 'open',
+              head: run.head_repository.owner.login + ':' + run.head_branch
+            })
+            for (const pr of pulls) {
+              if (pr.head.sha !== run.head_sha || pr.head.repo?.id !== run.head_repository.id) continue
+              await github.rest.issues.createComment({
+                ...context.repo, issue_number: pr.number,
+                body: '⚠️ App changes without an updated `.nfr/plan.yaml`. Run `nfr-plan` before coding.'
+              })
+            }

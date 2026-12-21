@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "nfr",
+  "version": "2.48.1",
+  "description": "Plan non-functional requirements for app changes and verify each check locally or in Linux CI with repository-defined thresholds."
+}

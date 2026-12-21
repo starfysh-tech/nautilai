@@ -1,0 +1,30 @@
+# Example for a mixed web app. Replace sample numbers with approved targets.
+skip: ["docs/*", "*.md", ".github/*", "nfr.yaml", ".pre-commit-config.yaml"]
+categories:
+  security:
+    checks:
+      semgrep: [semgrep, scan, --config, .semgrep.yml, --error, --metrics=off, "."]
+      secrets: [gitleaks, dir, ".", --redact]
+      npm: [osv-scanner, scan, source, --lockfile=package-lock.json]
+      pip: [osv-scanner, scan, source, --lockfile=requirements.txt]
+  reliability:
+    checks:
+      web-tests: [npx, --no-install, vitest, run, --coverage, --coverage.thresholds.lines=85]
+      python-tests: [python3, -m, pytest, --cov=src, --cov-fail-under=85]
+      typescript: [npx, --no-install, tsc, --noEmit]
+      python: [pyright]
+  maintainability:
+    checks:
+      complexity: [npx, --no-install, eslint, ".", --rule, 'complexity: [error, 10]']
+      python: [ruff, check, --select, C901, --config, "lint.mccabe.max-complexity=10", "."]
+      duplication: [npx, --no-install, jscpd, --threshold, "3", src]
+  accessibility:
+    paths: ["web/*"]
+    checks:
+      axe: [npx, --no-install, playwright, test, web/axe.spec.ts]
+  performance:
+    checks:
+      bundle: [python3, scripts/budget.py, bundle, dist, "500000"]
+      dependencies: [python3, scripts/budget.py, dependencies, package.json, "40"]
+  benchmarks: false
+  observability: advisory

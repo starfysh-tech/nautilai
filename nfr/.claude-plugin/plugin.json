@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "nfr",
+  "displayName": "NFR",
+  "version": "2.48.1",
+  "description": "Plan non-functional requirements for app changes and verify each check locally or in Linux CI with repository-defined thresholds.",
+  "author": {
+    "name": "Randall Noval",
+    "email": "randall@starfysh.net",
+    "url": "https://github.com/starfysh-tech"
+  },
+  "homepage": "https://github.com/starfysh-tech/nautilai/tree/main/nfr#readme",
+  "repository": "https://github.com/starfysh-tech/nautilai",
+  "license": "MIT",
+  "keywords": [
+    "nfr",
+    "ci",
+    "quality"
+  ],
+  "skills": "./skills/"
+}

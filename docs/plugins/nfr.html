@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NFR — nautilai</title>
+<meta name="description" content="Plan non-functional requirements for app changes and verify each check locally or in Linux CI with repository-defined thresholds." />
+<meta property="og:title" content="NFR — nautilai" />
+<meta property="og:description" content="Plan non-functional requirements for app changes and verify each check locally or in Linux CI with repository-defined thresholds." />
+<meta property="og:type" content="website" />
+<meta name="theme-color" content="#0a141d" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Literata:ital,opsz,wght@0,7..72,400..600;1,7..72,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../assets/plugin.css" />
+</head>
+<body>
+<div id="copy-live" class="visually-hidden" aria-live="polite" role="status"></div>
+<div class="wrap">
+  <a class="back" href="../index.html#plugins">&larr; all plugins</a>
+
+  <header class="plugin-hero">
+    <h1 class="plugin-name">NFR</h1>
+    <p class="tagline">What will prove this change meets your quality targets?</p>
+  </header>
+
+  <section id="install">
+    <h2>Install</h2>
+    <div class="copyfield">
+      <code class="cf-code"><span class="prompt">/</span>plugin install nfr@nautilai</code>
+      <button class="copy-btn" type="button" data-copy="/plugin install nfr@nautilai" aria-label="Copy install command">
+        <svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+        <svg class="ic-fail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <span class="cf-label" aria-hidden="true">Copy</span>
+      </button>
+    </div>
+    <div class="copyfield"><code class="cf-code">codex plugin add nfr@nautilai</code>
+      <button class="copy-btn" type="button" data-copy="codex plugin add nfr@nautilai">Copy</button></div>
+    <p>See the <a href="../codex.md">Codex setup guide</a>.</p>
+  </section>
+
+  <section id="what">
+    <h2>What it does</h2>
+    <p>Plan non-functional requirements for app changes and verify each check locally or in Linux CI with repository-defined thresholds.</p>
+  </section>
+
+  <section id="commands">
+    <h2>Commands / skills</h2>
+    <ul class="skill-list">
+      <li><div class="sk-name">$nfr:nfr-plan</div><p>Map an app change to checks before coding.</p></li>
+      <li><div class="sk-name">$nfr:nfr-gate</div><p>Run the checks against a PR.</p></li>
+    </ul>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <p>Configure nfr.yaml, commit .nfr/plan.yaml with the change and run the same commands locally and in Actions. Missing plans warn. Missing evidence fails.</p>
+  </section>
+
+  <section id="requirements">
+    <h2>Requirements</h2>
+    <p>Python 3.10+, PyYAML, Git and the tools selected in your repository. No model key required.</p>
+  </section>
+
+  <footer>
+    <nav class="foot-links">
+      <a href="https://github.com/starfysh-tech/nautilai/tree/main/nfr" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
+      <a href="../index.html#plugins">&larr; all plugins</a>
+    </nav>
+  </footer>
+</div>
+
+<script src="../assets/plugin.js"></script>
+</body>
+</html>

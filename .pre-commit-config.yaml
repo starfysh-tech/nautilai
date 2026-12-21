@@ -31,3 +31,11 @@ repos:
         always_run: true
         # Without this it runs again at commit-msg, doubling every commit.
         stages: [pre-commit]
+      - id: nfr-tests
+        name: verify NFR planning and gate behavior
+        language: python
+        additional_dependencies: ["PyYAML>=6,<7"]
+        entry: python nfr/tests/test_nfr.py
+        files: ^nfr/
+        pass_filenames: false
+        stages: [pre-commit]
