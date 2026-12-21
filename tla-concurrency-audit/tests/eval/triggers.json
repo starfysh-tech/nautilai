@@ -1,0 +1,30 @@
+{
+  "skills": {
+    "tla-concurrency-audit": {
+      "positive": [
+        {
+          "prompt": "Model the worker pool with PlusCal and check for duplicate claims",
+          "top_k": 3
+        },
+        {
+          "prompt": "Audit concurrency bugs in our job queue when leases expire",
+          "top_k": 3
+        },
+        {
+          "prompt": "Can retries race across transaction boundaries? Check with TLC.",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "audit our code comments for stale docstrings",
+          "owner": "comment-hygiene"
+        },
+        {
+          "prompt": "audit our Sentry setup for PII leaks",
+          "owner": "sentry-hygiene"
+        }
+      ]
+    }
+  }
+}

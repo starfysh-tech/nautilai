@@ -14,6 +14,10 @@ See [`CLAUDE.md`](../CLAUDE.md) → "Plugin changelog" for when and how to updat
 
 ---
 
+## 2026-12-21
+
+- A lease can expire between a worker checking ownership and writing its result. [tla-concurrency-audit](../tla-concurrency-audit/README.md) compares the model with the code so a race like this stays visible in the audit.
+
 ## 2026-12-16
 
 - **comment-hygiene** — new plugin. Comments rot quietly: they repeat the code,
