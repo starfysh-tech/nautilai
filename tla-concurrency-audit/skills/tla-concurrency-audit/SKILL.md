@@ -17,10 +17,10 @@ This is a design-level audit. You do NOT write production code, and you do NOT r
 - Do NOT use for CRUD-only, single-threaded, or already-proven-correct flows.
 
 ## Hard Rules (Anti-Hallucination)
-1. NEVER claim "TLC verified this." You cannot run TLC. You simulate a bounded state space manually.
+1. NEVER claim "TLC verified this." When Java and `tla2tools.jar` are available, run TLC and report its actual output. Only when TLC is unavailable, perform the bounded walk in Phase 5 and label the result as manual, never as verified.
 2. ALWAYS state the exact bounds you checked (processes, max events, max claims).
 3. NEVER invent TLA+ operators. Use only standard TLA+ / PlusCal syntax:
-   `EXTENDS Naturals, Sequences, TLC`, `VARIABLES`, `Init`, `Next`, `[]`, `<>`, `/\`, `\/`, `=>`, `~`, `∈`, `DOMAIN`.
+   `EXTENDS Naturals, Sequences, TLC`, `VARIABLES`, `Init`, `Next`, `[]`, `<>`, `/\`, `\/`, `=>`, `~`, `\in`, `DOMAIN`.
 4. Keep each model ≤ 150 lines of PlusCal. If the real flow won't fit, split it.
 5. If the code is sequential/CRUD, say so and abort — recommend tests instead.
 6. If the user gives an empty flow section or contradicts the code, stop and say so.
