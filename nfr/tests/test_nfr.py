@@ -46,7 +46,7 @@ class Gate(unittest.TestCase):
         run = subprocess.run([sys.executable, ROOT / "scripts/nfr.py",
                               *(args or ["--base", "HEAD"])], cwd=self.root,
                              env=dict(self.env, GITHUB_OUTPUT=str(self.root / ".git/output")),
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, check=False)
         self.assertEqual(status, run.returncode, run.stdout + run.stderr)
         return run.stdout + run.stderr
 
@@ -106,7 +106,7 @@ class Gate(unittest.TestCase):
                 (self.root / path / "app.js").write_text("a")
             for limit in (0, 1):
                 run = subprocess.run([sys.executable, ROOT / "scripts/budget.py",
-                                      name, path, str(limit)], cwd=self.root)
+                                      name, path, str(limit)], cwd=self.root, check=False)
                 self.assertEqual(run.returncode, 1 - limit)
 
 
