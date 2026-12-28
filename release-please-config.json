@@ -80,7 +80,10 @@
         { "type": "json", "path": ".claude-plugin/marketplace.json", "jsonpath": "$.plugins[20].version" },
         { "type": "json", "path": "comment-hygiene/.claude-plugin/plugin.json", "jsonpath": "$.version" },
         { "type": "json", "path": "comment-hygiene/plugin.json", "jsonpath": "$.version" },
-        { "type": "json", "path": ".claude-plugin/marketplace.json", "jsonpath": "$.plugins[21].version" }
+        { "type": "json", "path": ".claude-plugin/marketplace.json", "jsonpath": "$.plugins[21].version" },
+        { "type": "json", "path": "tla-concurrency-audit/.claude-plugin/plugin.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "tla-concurrency-audit/plugin.json", "jsonpath": "$.version" },
+        { "type": "json", "path": ".claude-plugin/marketplace.json", "jsonpath": "$.plugins[22].version" }
       ]
     }
   }

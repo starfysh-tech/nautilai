@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tla-concurrency-audit",
+  "version": "2.48.1",
+  "description": "Audit concurrent workflows in existing code with TLA+ and PlusCal. Compare the model with real transaction boundaries, then look for races in bounded interleavings without editing production code."
+}
