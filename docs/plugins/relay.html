@@ -26,6 +26,7 @@
 
   <section id="install">
     <h2>Install</h2>
+    <p class="runtime-label">Claude Code</p>
     <div class="copyfield">
       <code class="cf-code"><span class="prompt">/</span>plugin install relay@nautilai</code>
       <button class="copy-btn" type="button" data-copy="/plugin install relay@nautilai" aria-label="Copy install command">
@@ -35,6 +36,17 @@
         <span class="cf-label" aria-hidden="true">Copy</span>
       </button>
     </div>
+    <p class="runtime-label">Codex</p>
+    <div class="copyfield">
+      <code class="cf-code"><span class="prompt">$&nbsp;</span>codex plugin add relay@nautilai</code>
+      <button class="copy-btn" type="button" data-copy="codex plugin add relay@nautilai" aria-label="Copy Codex install command">
+        <svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+        <svg class="ic-fail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <span class="cf-label" aria-hidden="true">Copy</span>
+      </button>
+    </div>
+    <p class="note"><a href="https://github.com/starfysh-tech/nautilai/blob/main/docs/codex.md">Add the marketplace</a> first. Invoke <code>$relay:handoff</code>. Codex drafts a manual handoff from the visible conversation and repository state. Save it to a file and supply that file to the next session. Automatic pickup and transcript recovery require Claude Code.</p>
   </section>
 
   <section id="what">

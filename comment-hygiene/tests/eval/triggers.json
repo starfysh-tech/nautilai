@@ -1,0 +1,38 @@
+{
+  "skills": {
+    "comment-hygiene": {
+      "positive": [
+        {
+          "prompt": "clean up the code comments in this repo",
+          "top_k": 3
+        },
+        {
+          "prompt": "find commented-out code and TODOs with no owner",
+          "top_k": 3
+        },
+        {
+          "prompt": "audit our comments for ones that just repeat the code",
+          "top_k": 3
+        },
+        {
+          "prompt": "report on stale docstrings and comment quality across the project",
+          "top_k": 3
+        }
+      ],
+      "negative": [
+        {
+          "prompt": "run technical due diligence on this repo before the acquisition",
+          "owner": "tech-due-diligence"
+        },
+        {
+          "prompt": "audit our Sentry setup and scrub PII from events",
+          "owner": "sentry-hygiene"
+        },
+        {
+          "prompt": "tighten the description in this SKILL.md so it triggers reliably",
+          "owner": "cc-skill-audit"
+        }
+      ]
+    }
+  }
+}

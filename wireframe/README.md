@@ -6,6 +6,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add wireframe@nautilai`.
+Invoke `$wireframe:wireframe`.
+
+Use the requested output mode and bundled validators. If a validator cannot run, report that limitation before presenting the draft.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install wireframe@nautilai

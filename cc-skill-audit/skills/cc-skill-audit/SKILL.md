@@ -6,6 +6,10 @@ context: fork
 allowed-tools: [Read, Write, Edit, Glob, Grep, Task, Workflow, Bash(python3:*), Bash(grep:*), Bash(ls:*), Bash(git:*), WebFetch]
 ---
 
+> **Codex** — Audit Claude skills and their trigger descriptions. Use an explicit target directory for other skill collections and flag Claude-specific checks as inapplicable there.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths. Skip ToolSearch and ask in chat at approval gates. Use authorized Codex workers when available, otherwise run read-only passes sequentially and disclose the lack of independent review.
+
 # Auditing Skills
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

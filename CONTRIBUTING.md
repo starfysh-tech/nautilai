@@ -3,6 +3,8 @@
 `nautilai` is a Claude Code plugin marketplace. Each plugin is one top-level
 directory; there's no root build or test suite.
 
+For every plugin, follow the [Codex packaging checklist](docs/codex.md#maintaining-a-plugin) alongside the Claude Code steps.
+
 ### Ask a question or discuss
 
 → [Discussions](https://github.com/starfysh-tech/nautilai/discussions). Issues are

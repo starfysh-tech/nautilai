@@ -7,6 +7,15 @@ the agent discovers and drafts, and you approve.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add worktree-lanes@nautilai`.
+Invoke `$worktree-lanes:worktree-lanes`.
+
+Use the bundled lane engine from the target repository. Inspect the repository’s .lanerc before executing its commands. Keep changes confined to the selected worktree.
+
+### Claude Code
+
 ```
 /plugin install worktree-lanes@nautilai
 ```

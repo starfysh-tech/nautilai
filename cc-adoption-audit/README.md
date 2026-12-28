@@ -6,6 +6,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add cc-adoption-audit@nautilai`.
+Invoke `$cc-adoption-audit:cc-adoption-audit`.
+
+Audit Claude Code from Codex. Check the installed Claude CLI and current Anthropic docs. Mark unavailable evidence as unknown.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install cc-adoption-audit@nautilai

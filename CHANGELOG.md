@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.48.1](https://github.com/starfysh-tech/nautilai/compare/v2.48.0...v2.48.1) (2026-12-16)
+
+
+### Performance
+
+* **comment-hygiene:** speed up docstring detection and tidy helpers ([#214](https://github.com/starfysh-tech/nautilai/issues/214)) ([f13b82d](https://github.com/starfysh-tech/nautilai/commit/f13b82d9530f76b34ea6eca1ce0c275e2372a448))
+
+## [2.48.0](https://github.com/starfysh-tech/nautilai/compare/v2.47.0...v2.48.0) (2026-12-16)
+
+
+### Features
+
+* **comment-hygiene:** add plugin to analyze and clean up code comments ([#210](https://github.com/starfysh-tech/nautilai/issues/210)) ([686c1aa](https://github.com/starfysh-tech/nautilai/commit/686c1aa6eb36d5c20b0a90a61fda82bddb889686))
+
+## [2.47.0](https://github.com/starfysh-tech/nautilai/compare/v2.46.0...v2.47.0) (2026-12-16)
+
+
+### Features
+
+* **plugins:** add codex support across the nautilai catalog ([#211](https://github.com/starfysh-tech/nautilai/issues/211)) ([001f913](https://github.com/starfysh-tech/nautilai/commit/001f91374c9a0eac22af51e402b4b7c2eadfccc4))
+
 ## [2.46.0](https://github.com/starfysh-tech/nautilai/compare/v2.45.0...v2.46.0) (2026-12-12)
 
 

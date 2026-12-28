@@ -4,6 +4,10 @@ description: Write a transcript-grounded handoff document so a fresh session can
 argument-hint: 'What will the next session be used for?'
 ---
 
+> **Codex** — Use step 5 alone to draft a manual handoff from visible conversation, git status and verified artifacts. Flag gaps. Return it in chat or save to a requested path. For recovery, read the supplied handoff and verify current state. Skip Claude transcripts, background helpers, markers and automatic pickup.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths.
+
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.
 
 Write a handoff document from the ground truth of this session's transcript — not

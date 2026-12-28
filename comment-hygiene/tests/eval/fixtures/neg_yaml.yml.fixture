@@ -1,0 +1,4 @@
+# Synthetic fixture: config comments that explain why.
+name: it's fine
+retries: 3 # The upstream gateway times out after two quick retries.
+url: "http://localhost:8080"

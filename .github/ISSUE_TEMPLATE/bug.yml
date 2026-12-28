@@ -33,6 +33,8 @@ body:
         - tech-due-diligence
         - agent-board
         - ontology
+        - comment-hygiene
+        - tla-concurrency-audit
     validations:
       required: true
   - type: input

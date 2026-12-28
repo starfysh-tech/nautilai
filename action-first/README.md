@@ -22,6 +22,15 @@ and the pre-send check; this README won't restate it.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add action-first@nautilai`.
+Invoke `$action-first:action-first`.
+
+Apply the style only in this conversation after explicit invocation. Leave global instructions unchanged.
+
+### Claude Code
+
 ```
 /plugin install action-first@nautilai
 ```

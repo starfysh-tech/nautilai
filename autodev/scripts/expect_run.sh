@@ -60,7 +60,7 @@ case "$MODE" in
         124) echo "expect_run: $f timed out; not a red" >&2; exit 1 ;;
         126|127) echo "expect_run: $f did not run (exit $rc); not a red" >&2; exit 1 ;;
       esac
-      if tail -n "+$((start + 1))" "$LANE_DIR/red.log" | grep -qiE 'collected 0 items|no tests (ran|found|collected)'; then
+      if tail -n "+$((start + 1))" "$LANE_DIR/red.log" | grep -iE 'collected 0 items|no tests (ran|found|collected)' >/dev/null; then
         echo "expect_run: $f collected no tests; not a red" >&2
         exit 1
       fi

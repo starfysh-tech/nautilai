@@ -6,6 +6,10 @@ disable-model-invocation: true
 allowed-tools: Read, Grep, Glob, AskUserQuestion, Bash(gh:*), mcp__github__list_issues, mcp__github__issue_read, mcp__github__search_issues, mcp__github__list_issue_types, mcp__github__get_label, mcp__github__issue_write, mcp__github__sub_issue_write, mcp__github__add_issue_comment
 ---
 
+> **Codex** — Use authenticated gh when GitHub tools are unavailable. Inspect issues read-only until the user approves specific tracker changes.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths. Skip ToolSearch and ask in chat at approval gates.
+
 # GitHub Issue Auditor
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

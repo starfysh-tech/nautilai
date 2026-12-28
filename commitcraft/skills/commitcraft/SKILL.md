@@ -5,6 +5,11 @@ argument-hint: [commit|push|pr|ready|release|setup|check]
 allowed-tools: [Bash, Read, Write, Edit, ToolSearch, AskUserQuestion]
 ---
 
+> **Codex** — Pass the requested subcommand and arguments to the matching bundled workflow. Use local Git and authenticated gh when GitHub tools are absent. Keep staging scoped to the requested changes.
+>
+> In Codex, this path rule takes precedence over the unresolved-token stop below.
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths. Use the invocation text after the skill name as `$ARGUMENTS`. Skip ToolSearch and ask in chat at approval gates. Use the full plugin layout for all seven subcommands, including setup and check.
+
 # CommitCraft
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.
@@ -76,12 +81,12 @@ gives the one substitution you may make.
 
 ### In Hermes: `setup` and `check` are unavailable
 
-`commit`, `push`, `pr`, `ready`, and `release` work normally. `setup` and `check` are Claude Code
-only — their script is not shipped to Hermes, so `${HERMES_SKILL_DIR}/scripts/` does not
+`commit`, `push`, `pr`, `ready`, and `release` work normally. `setup` and `check` require Claude Code
+or Codex — their script is not shipped to Hermes, so `${HERMES_SKILL_DIR}/scripts/` does not
 contain it.
 
 If the user asks for either in Hermes: **do not attempt the script, do not improvise an
-equivalent, and do not install anything.** Say both are Claude Code only and point them at
+equivalent, and do not install anything.** Say both require Claude Code or Codex and point them at
 `https://github.com/starfysh-tech/nautilai/tree/main/commitcraft#hermes-repo-setup`.
 
 ## Shoals (project corrections)

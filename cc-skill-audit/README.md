@@ -6,6 +6,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add cc-skill-audit@nautilai`.
+Invoke `$cc-skill-audit:cc-skill-audit`.
+
+Audit Claude skills and their trigger descriptions. Use an explicit target directory for other skill collections and flag Claude-specific checks as inapplicable there.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install cc-skill-audit@nautilai

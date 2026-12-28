@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>comment-hygiene — nautilai</title>
+<meta name="description" content="Analyze, report on, and clean up code comments in any repo using Stack Overflow's nine rules: a bundled scanner finds comments that repeat the code, commented-out code, unowned TODOs, copied code with no source, and stale docstrings, the model triages them, and clean applies one comment-only diff after your yes." />
+<meta property="og:title" content="comment-hygiene — nautilai" />
+<meta property="og:description" content="Analyze, report on, and clean up code comments in any repo using Stack Overflow's nine rules: a bundled scanner finds comments that repeat the code, commented-out code, unowned TODOs, copied code with no source, and stale docstrings, the model triages them, and clean applies one comment-only diff after your yes." />
+<meta property="og:type" content="website" />
+<meta name="theme-color" content="#0a141d" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Literata:ital,opsz,wght@0,7..72,400..600;1,7..72,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../assets/plugin.css" />
+</head>
+<body>
+<div id="copy-live" class="visually-hidden" aria-live="polite" role="status"></div>
+<div class="wrap">
+  <a class="back" href="../index.html#plugins">&larr; all plugins</a>
+
+  <header class="plugin-hero">
+    <h1 class="plugin-name">comment-hygiene</h1>
+    <p class="tagline">Find code comments that hurt more than they help, explain each one, and remove the ones you approve with a comment-only diff.</p>
+  </header>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p class="runtime-label">Claude Code</p>
+    <div class="copyfield">
+      <code class="cf-code"><span class="prompt">/</span>plugin install comment-hygiene@nautilai</code>
+      <button class="copy-btn" type="button" data-copy="/plugin install comment-hygiene@nautilai" aria-label="Copy install command">
+        <svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+        <svg class="ic-fail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <span class="cf-label" aria-hidden="true">Copy</span>
+      </button>
+    </div>
+    <p class="runtime-label">Codex</p>
+    <div class="copyfield">
+      <code class="cf-code"><span class="prompt">$&nbsp;</span>codex plugin add comment-hygiene@nautilai</code>
+      <button class="copy-btn" type="button" data-copy="codex plugin add comment-hygiene@nautilai" aria-label="Copy Codex install command">
+        <svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+        <svg class="ic-fail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <span class="cf-label" aria-hidden="true">Copy</span>
+      </button>
+    </div>
+    <p class="note"><a href="https://github.com/starfysh-tech/nautilai/blob/main/docs/codex.md">Add the marketplace</a> first. Invoke <code>$comment-hygiene:comment-hygiene</code>. Run the bundled scanner from the target checkout. Keep report output outside the repo and apply the clean patch only after the user&#39;s yes in chat.</p>
+  </section>
+
+  <section id="what">
+    <h2>What it does</h2>
+    <p>Checks every comment in a repo against the nine rules in the Stack Overflow blog post "Best practices for writing code comments". A bundled <code>comments.py</code> scanner reads the tracked files in 30+ languages, skips string literals, and flags end-of-block labels, comments that repeat the next line, commented-out code, TODOs with no owner, copied code with no source link, <code>http://</code> links, warning comments, and Python docstrings that name missing parameters. The model triages each candidate and reads a sample for rules a script can't judge. In <code>clean</code> mode it builds one diff that touches only comment text and applies it after your yes.</p>
+  </section>
+
+  <section id="commands">
+    <h2>Commands / skills</h2>
+    <ul class="skill-list">
+      <li><div class="sk-name">/comment-hygiene</div><p>Scan, triage, and summarize the findings in chat (same as <code>analyze</code>).</p><div class="sk-triggers">"clean up the comments in this repo", "find commented-out code and TODOs with no owner"</div></li>
+      <li><div class="sk-name">/comment-hygiene report</div><p>Also write <code>report.md</code> and <code>findings.json</code> to a temp directory, or to <code>--out DIR</code>.</p><div class="sk-triggers">explicit slash form only</div></li>
+      <li><div class="sk-name">/comment-hygiene clean</div><p>Report, then show one comment-only diff and apply it after your yes.</p><div class="sk-triggers">explicit slash form only</div></li>
+      <li><div class="sk-name">/comment-hygiene report --check-links</div><p>Also check every link in a comment; the only option that uses the network.</p><div class="sk-triggers">explicit slash form only</div></li>
+    </ul>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <div class="flow">
+      <div class="flow-step"><span class="fs-num">1</span><span class="fs-body"><span class="fs-label">scan tracked files</span></span></div>
+      <div class="flow-arrow" aria-hidden="true"></div>
+      <div class="flow-step"><span class="fs-num">2</span><span class="fs-body"><span class="fs-label">AI triage</span></span></div>
+      <div class="flow-arrow" aria-hidden="true"></div>
+      <div class="flow-step"><span class="fs-num">3</span><span class="fs-body"><span class="fs-label">report</span></span></div>
+      <div class="flow-arrow" aria-hidden="true"></div>
+      <div class="flow-step"><span class="fs-num">4</span><span class="fs-body"><span class="fs-label">diff, then apply on yes</span></span></div>
+    </div>
+
+    <details class="tech">
+      <summary>Under the hood</summary>
+      <div class="tech-body">
+        <ul>
+          <li><code>comments.py scan</code> walks <code>git ls-files</code> with a per-language lexer that skips strings, template literals, heredocs, and char literals; unknown file types are listed as not scanned.</li>
+          <li>Never flagged: license headers, shebangs, encoding lines, tool directives (<code>eslint-disable</code>, <code>noqa</code>, <code>@ts-expect-error</code>, <code>//go:build</code>), generated files, vendored and build directories, minified and lock files. Doc comments are report-only.</li>
+          <li>Dispositions: end-of-block labels and commented-out code are auto-fix; everything judged is ask-user; the TODO total, link and issue-reference inventories, and skip counts are report.</li>
+          <li><code>comments.py diff</code> refuses edits on files with uncommitted changes, on doc comments, on comments that changed since the scan, and on any edit that changes the file once comments are stripped. It never stages or commits.</li>
+          <li>Network only with <code>--check-links</code>.</li>
+        </ul>
+      </div>
+    </details>
+  </section>
+
+  <section id="requirements">
+    <h2>Requirements</h2>
+    <p><code>python3</code> 3.9 or later (stdlib only) and <code>git</code>.</p>
+  </section>
+
+  <footer>
+    <nav class="foot-links">
+      <a href="https://github.com/starfysh-tech/nautilai/tree/main/comment-hygiene" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
+      <a href="../index.html#plugins">&larr; all plugins</a>
+    </nav>
+  </footer>
+</div>
+
+<script src="../assets/plugin.js"></script>
+</body>
+</html>

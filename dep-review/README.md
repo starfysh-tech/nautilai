@@ -9,6 +9,15 @@ Distributed as a plugin via the [**nautilai**](../README.md) marketplace.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add dep-review@nautilai`.
+Invoke `$dep-review:dep-review`.
+
+Use gh for PR diffs and checks. Report AUTO-MERGE as a recommendation unless the user has explicitly authorized merging. Require authorization before closing PRs.
+
+### Claude Code
+
 ```text
 /plugin marketplace add starfysh-tech/nautilai
 /plugin install dep-review@nautilai

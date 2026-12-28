@@ -4,6 +4,10 @@ description: 'Local-first, technology-agnostic map of how an application works (
 argument-hint: "[setup | refresh | <question>]"
 ---
 
+> **Codex** — Run the bundled Python engine from the target repository. Use AGENTS.md for project instructions and for any approved onboarding guidance. Keep the map under .ontology/.
+>
+> Resolve `${CLAUDE_PLUGIN_ROOT}` in all instructions against the parent of this skill’s `skills/` directory. Quote the absolute path and ignore Hermes paths.
+
 # Ontology
 
 > **omp / pi:** these runtimes don't expand the `CLAUDE_PLUGIN_ROOT` variable. Wherever it appears unexpanded — in this file or in any file it sends you to — replace it with the plugin root: the parent of this skill's `skills/` directory. This is the one path substitution you may make yourself. It does not apply under Hermes, which installs only the skill folder.

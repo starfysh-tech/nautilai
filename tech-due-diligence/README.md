@@ -5,6 +5,15 @@ report where every finding cites the code it is about.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add tech-due-diligence@nautilai`.
+Invoke `$tech-due-diligence:tech-due-diligence`.
+
+Run bundled inventory and available scanners locally. Identify missing tools as coverage gaps and redact sensitive evidence.
+
+### Claude Code
+
 ```text
 /plugin install tech-due-diligence@nautilai
 ```

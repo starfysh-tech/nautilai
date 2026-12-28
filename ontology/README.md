@@ -13,6 +13,15 @@ Expect the schema and the wizard's steps to change.
 
 ## Install
 
+### Codex
+
+[Add the marketplace](../docs/codex.md) once, then run `codex plugin add ontology@nautilai`.
+Invoke `$ontology:ontology`.
+
+Run the bundled Python engine from the target repository. Use AGENTS.md for project instructions and for any approved onboarding guidance. Keep the map under .ontology/.
+
+### Claude Code
+
 ```text
 /plugin install ontology@nautilai
 ```
@@ -240,7 +249,7 @@ git the engine stores the map at the repo root; without it, in the current direc
 - **Finding dispositions:** not a review skill. Its writes follow the same split:
   confirmed additions and corrections are applied and reported; removals, merges, and
   intent records (Decision, Rule, schema) are ask-user.
-- **Dual-runtime:** Claude Code only (plus omp/pi via the adapter line). It is not yet
+- **Runtimes:** Claude Code and Codex (plus omp/pi via the adapter line). It is not yet
   mirrored for Hermes. A port needs `scripts/` and `templates/` mirrored into the skill
   directory and a "Resource paths" section, per
   [`docs/conventions/dual-runtime.md`](../docs/conventions/dual-runtime.md).

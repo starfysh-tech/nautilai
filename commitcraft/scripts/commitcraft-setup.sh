@@ -590,8 +590,8 @@ check_branch_protection() {
         else
             # Grep fallback
             pr_reviews=$(echo "$api_response" | grep -o '"required_approving_review_count"[[:space:]]*:[[:space:]]*[0-9]*' | grep -o '[0-9]*' || echo "0")
-            signed_commits=$(echo "$api_response" | grep -q '"required_signatures"' && echo "true" || echo "false")
-            linear_history=$(echo "$api_response" | grep -q '"required_linear_history"' && echo "true" || echo "false")
+            signed_commits=$(grep -q '"required_signatures"' <<< "$api_response" && echo "true" || echo "false")
+            linear_history=$(grep -q '"required_linear_history"' <<< "$api_response" && echo "true" || echo "false")
         fi
 
         # Build detail string
@@ -1051,7 +1051,7 @@ setup_signed_commits() {
         has_ssh_keys=true
     fi
 
-    if gpg --list-secret-keys 2>/dev/null | grep -q "sec"; then
+    if gpg --list-secret-keys 2>/dev/null | grep "sec" >/dev/null; then
         has_gpg_keys=true
     fi
 

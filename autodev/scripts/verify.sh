@@ -116,7 +116,7 @@ if [[ "$AUTODEV_PHASE" == "attempt" ]]; then
     edited=""
     while IFS= read -r f; do
       [[ -z "$f" ]] && continue
-      printf '%s\n' "$authorized" | grep -qxF -- "$f" && continue
+      grep -qxF -- "$f" <<< "$authorized" && continue
       git cat-file -e "$base_sha:$f" 2>/dev/null && edited="$edited $f"
     done < <(git diff --name-only "$base_sha" | is_test_path)
     [[ -z "$edited" ]] || fail "existing tests changed without authorization in TASK.md:$edited"
