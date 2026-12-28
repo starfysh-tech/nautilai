@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.49.0](https://github.com/starfysh-tech/nautilai/compare/v2.48.1...v2.49.0) (2026-12-28)
+
+
+### Features
+
+* **tla-concurrency-audit:** add a bounded concurrency audit skill ([#218](https://github.com/starfysh-tech/nautilai/issues/218)) ([acd69a6](https://github.com/starfysh-tech/nautilai/commit/acd69a64d97b06d335d52c11ce100cb1475b5925))
+
 ## [2.48.1](https://github.com/starfysh-tech/nautilai/compare/v2.48.0...v2.48.1) (2026-12-16)
 
 
