@@ -66,6 +66,7 @@ After installing, reload plugins if prompted, then invoke the plugin's skill.
 | **ontology** | Local-first, technology-agnostic map of how an application works (areas of responsibility, actors, capabilities, domain concepts, processes, events, rules, decisions) that coding agents query before reading code. An onboarding wizard seeds it from the repo, and every write is checked against a schema. The map holds behavior only, never code. | `/plugin install ontology@nautilai` | [ontology/](./ontology/README.md) |
 | **comment-hygiene** | Analyze, report on, and clean up code comments in any repo using Stack Overflow's nine rules: a bundled scanner finds comments that repeat the code, commented-out code, unowned TODOs, copied code with no source, and stale docstrings, the model triages them, and clean applies one comment-only diff after your yes. | `/plugin install comment-hygiene@nautilai` | [comment-hygiene/](./comment-hygiene/README.md) |
 | **tla-concurrency-audit** | Audit concurrent workflows in existing code with TLA+ and PlusCal. Compare the model with real transaction boundaries, then look for races in bounded interleavings without editing production code. | `/plugin install tla-concurrency-audit@nautilai` | [tla-concurrency-audit/](./tla-concurrency-audit/README.md) |
+| **nfr** | Plan non-functional requirements for app changes and verify each check locally or in Linux CI with repository-defined thresholds. | `/plugin install nfr@nautilai` | [nfr/](./nfr/README.md) |
 
 _More plugins will surface here over time._
 

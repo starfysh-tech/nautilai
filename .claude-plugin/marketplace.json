@@ -259,6 +259,17 @@
       },
       "homepage": "https://starfysh-tech.github.io/nautilai/plugins/tla-concurrency-audit.html",
       "license": "MIT"
+    },
+    {
+      "name": "nfr",
+      "source": "./nfr",
+      "description": "Plan non-functional requirements for app changes and verify each check locally or in Linux CI with repository-defined thresholds.",
+      "version": "2.48.1",
+      "author": {
+        "name": "Randall Noval"
+      },
+      "homepage": "https://starfysh-tech.github.io/nautilai/plugins/nfr.html",
+      "license": "MIT"
     }
   ]
 }

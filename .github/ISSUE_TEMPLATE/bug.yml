@@ -35,6 +35,7 @@ body:
         - ontology
         - comment-hygiene
         - tla-concurrency-audit
+        - nfr
     validations:
       required: true
   - type: input
